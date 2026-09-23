@@ -187,7 +187,7 @@ pub const CRYPTO_JS: &str = r#"
 })()
 "#;
 
-/// uuid subset: v4 (random). Uses Math.random — adequate for test fixtures.
+/// uuid subset: v4 (random). Uses Math.random, adequate for test fixtures.
 pub const UUID: &str = r#"
 ({
   v4: function () {

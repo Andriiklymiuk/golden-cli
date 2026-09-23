@@ -1,4 +1,4 @@
-//! `golden import <source>` — normalize + merge into collections/.
+//! `golden import <source>`: normalize + merge into collections/.
 
 use std::path::{Path, PathBuf};
 
@@ -22,13 +22,13 @@ fn parse_strategy(s: &str) -> Result<MergeStrategy, String> {
 pub enum ImportOutcome {
     /// A collection was written to this path.
     Imported(PathBuf),
-    /// The destination existed and the merge strategy was Skip — nothing written.
+    /// The destination existed and the merge strategy was Skip, so nothing was written.
     Skipped(PathBuf),
 }
 
 /// Normalize `source` and merge each resolved collection into `root`, honoring the
 /// merge `strategy` for existing files. This is the shared code path used by both
-/// the headless `golden import` command and the TUI import prompt — neither
+/// the headless `golden import` command and the TUI import prompt; neither
 /// re-implements the normalize/merge/write logic.
 pub fn import_into(
     root: &Path,

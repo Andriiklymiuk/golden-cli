@@ -8,7 +8,7 @@ use crate::commands::completion::{
     complete_collections, complete_envs, complete_filter, complete_paths, complete_requests,
 };
 
-/// golden — run Postman v2.1 collections from the terminal and CI.
+/// golden: run Postman v2.1 collections from the terminal and CI.
 #[derive(Debug, Parser)]
 #[command(
     name = "golden",

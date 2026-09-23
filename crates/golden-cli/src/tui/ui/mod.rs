@@ -229,7 +229,7 @@ mod tests {
     #[test]
     fn narrow_window_shows_tree_plus_one_detail_not_both() {
         // At < 100 cols we show tree + the active detail pane (Request by default),
-        // not all three — the small-window fix.
+        // not all three (the small-window fix).
         let backend = TestBackend::new(70, 24);
         let mut terminal = Terminal::new(backend).unwrap();
         let mut app = make_app(J);

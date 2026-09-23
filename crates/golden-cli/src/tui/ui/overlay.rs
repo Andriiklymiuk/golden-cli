@@ -249,7 +249,7 @@ pub fn draw_move_folder(frame: &mut Frame, app: &App, area: Rect) {
         .iter()
         .map(|f| ListItem::new(Line::raw(f.clone())))
         .collect();
-    let title = format!(" Move '{}' into… (j/k enter) ", pending.item_name);
+    let title = format!(" Move '{}' into... (j/k enter) ", pending.item_name);
     let list = List::new(items)
         .block(Block::default().borders(Borders::ALL).title(title))
         .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
@@ -272,7 +272,7 @@ pub fn draw_variables(frame: &mut Frame, app: &App, area: Rect) {
     let vars = app.current_variables();
     let items: Vec<ListItem> = if vars.is_empty() {
         vec![ListItem::new(Line::styled(
-            "(no variables — press a to add)",
+            "(no variables, press a to add)",
             Style::default().fg(Color::DarkGray),
         ))]
     } else {
@@ -328,7 +328,7 @@ pub fn draw_help(frame: &mut Frame, area: Rect) {
     frame.render_widget(Clear, rect);
     let lines = vec![
         Line::styled(
-            "golden \u{2014} keybindings",
+            "golden - keybindings",
             Style::default().add_modifier(Modifier::BOLD),
         ),
         Line::raw(""),
@@ -830,7 +830,7 @@ mod tests {
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend).unwrap();
         let app = make_app(J);
-        // edit is None — draw_edit should be a no-op (no panic)
+        // edit is None: draw_edit should be a no-op (no panic)
         terminal
             .draw(|frame| draw_edit(frame, &app, frame.area()))
             .unwrap();

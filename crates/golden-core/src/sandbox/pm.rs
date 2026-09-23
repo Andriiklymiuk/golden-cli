@@ -60,7 +60,7 @@ impl JsEngine for RquickJsEngine {
                 }
             }
         };
-        rt.set_max_stack_size(4 * 1024 * 1024); // 4 MB — needed for chai in Task 7; harmless now
+        rt.set_max_stack_size(4 * 1024 * 1024); // 4 MB: needed for chai in Task 7; harmless now
         let ctx = match Context::full(&rt) {
             Ok(c) => c,
             Err(e) => {
@@ -218,7 +218,7 @@ fn install_pm(
     response: Option<&ResponseView>,
     cfg: &HttpConfig,
 ) -> Result<(), rquickjs::Error> {
-    // Base `pm` object — surface members added by the prelude.
+    // Base `pm` object: surface members added by the prelude.
     let pm = Object::new(ctx.clone())?;
     ctx.globals().set("pm", pm)?;
 

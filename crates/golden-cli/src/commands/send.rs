@@ -139,7 +139,7 @@ pub fn execute(args: &SendArgs, collections_override: &[String]) -> i32 {
     };
 
     // A direct path to a collection file (help: "name or file path") skips
-    // root discovery entirely — the VS Code extension sends temp collections
+    // root discovery entirely. The VS Code extension sends temp collections
     // from outside any collections root this way.
     let direct = Path::new(&args.collection);
     let mut target: Option<Loaded> = None;
@@ -417,7 +417,7 @@ fn parse_cookie(raw: &str) -> CookieReport {
 
 /// `send --reporter json`: execute the request through the same script pipeline
 /// as `golden run` (pre-request + test events via the sandbox) and print exactly
-/// one pretty JSON object on stdout. Values are NOT masked — the machine
+/// one pretty JSON object on stdout. Values are NOT masked; the machine
 /// consumer decides what to hide.
 fn execute_json(
     loaded: &Loaded,
@@ -780,7 +780,7 @@ mod tests {
         assert_eq!(info.suggested_filename.as_deref(), Some("result.bin"));
     }
 
-    /// Existing file + Fail policy returns an Err — the caller should prompt.
+    /// Existing file + Fail policy returns an Err; the caller should prompt.
     #[test]
     fn download_branch_fail_policy_errors_on_existing_file() {
         let dir = tempdir().unwrap();

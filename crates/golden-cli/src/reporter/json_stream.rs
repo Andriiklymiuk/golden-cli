@@ -1,4 +1,4 @@
-//! NDJSON streaming reporter — one compact JSON object per line, flushed as the
+//! NDJSON streaming reporter: one compact JSON object per line, flushed as the
 //! run progresses so machine consumers (e.g. the VS Code extension) see live
 //! per-request results instead of one blob at the end.
 //!
@@ -30,19 +30,19 @@ impl Reporter for JsonStreamReporter {
     }
 }
 
-/// `{"type":"collection",...}` — emitted when a collection file starts running.
+/// `{"type":"collection",...}`: emitted when a collection file starts running.
 pub fn collection_line(name: &str, file: &Path) -> String {
     json!({"type": "collection", "name": name, "file": file.display().to_string()}).to_string()
 }
 
-/// `{"type":"request",...}` — emitted after each request completes, with the
+/// `{"type":"request",...}`: emitted after each request completes, with the
 /// 1-based iteration index and the full RequestResult serialized verbatim.
 pub fn request_line(collection: &str, iteration: u32, request: &RequestResult) -> String {
     json!({"type": "request", "collection": collection, "iteration": iteration, "request": request})
         .to_string()
 }
 
-/// `{"type":"done",...}` — emitted once after ALL files, with the merged
+/// `{"type":"done",...}`: emitted once after ALL files, with the merged
 /// RunResult serialized verbatim (same shape as the plain json reporter).
 pub fn done_line(result: &RunResult) -> String {
     json!({"type": "done", "result": result}).to_string()

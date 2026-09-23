@@ -25,7 +25,7 @@ pub struct TreeRow {
     /// HTTP method for requests (e.g. "GET"); None for folders/collections.
     pub method: Option<String>,
     pub kind: NodeKind,
-    /// Index path: `[collection_index, child_index, …]` to address the node.
+    /// Index path: `[collection_index, child_index, ...]` to address the node.
     pub path: Vec<usize>,
     /// True if this node has children (collection or folder).
     pub has_children: bool,

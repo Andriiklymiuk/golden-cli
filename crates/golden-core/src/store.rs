@@ -24,7 +24,7 @@ pub fn to_pretty(coll: &Collection) -> Result<String, String> {
 }
 
 /// Atomically write a collection back to `path` (temp file in the same dir,
-/// fsync, rename over the target — see write_atomic).
+/// fsync, rename over the target; see write_atomic).
 pub fn save_collection(path: &Path, coll: &Collection) -> Result<(), String> {
     let text = to_pretty(coll)?;
     write_atomic(path, text.as_bytes())
@@ -543,7 +543,7 @@ pub fn move_item_across_collections(
     let removed = take_item_by_name(&mut src.item, item_name)
         .ok_or_else(|| format!("item \"{item_name}\" not found in source"))?;
 
-    // 2) add to target (in memory) — validate target folder exists BEFORE any write
+    // 2) add to target (in memory): validate target folder exists BEFORE any write
     match dst_folder {
         None => dst.item.push(removed),
         Some(folder) => {
@@ -636,7 +636,7 @@ pub fn reorder_root_collection(
 // ── reorder within a collection ───────────────────────────────────────────
 
 /// Move an item within the container addressed by `container_path` (empty == top
-/// level) from `from` to `to`. Pure array reposition — no file renames. This is
+/// level) from `from` to `to`. Pure array reposition, no file renames. This is
 /// the within-collection reorder (extension reorders by JSON array position).
 pub fn move_item_in_container(
     items: &mut Vec<Item>,
@@ -671,7 +671,7 @@ fn reposition(items: &mut Vec<Item>, from: usize, to: usize) -> Result<(), Strin
 // ── duplicate operations ───────────────────────────────────────────────────
 
 /// Compute a unique "(Copy)" / "(Copy N)" name among `siblings`. First try
-/// "name (Copy)"; if taken, "name (Copy 1)", "(Copy 2)", ... — matching the
+/// "name (Copy)"; if taken, "name (Copy 1)", "(Copy 2)", ..., matching the
 /// extension's counter (which starts the suffix number at 1).
 fn unique_copy_name(base: &str, siblings: &[Item]) -> String {
     let first = format!("{base} (Copy)");

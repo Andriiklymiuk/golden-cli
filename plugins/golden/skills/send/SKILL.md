@@ -1,11 +1,11 @@
 ---
 name: send
-description: Use when the user wants to fire a single request from a collection or turn one into a curl — "send the login request", "hit this endpoint", "show me the curl for X", "download the report from this request", "open the HTML response". Sends one request and prints the response, or emits the equivalent curl command. NOT for running whole collections (use the run skill) or writing assertions (test skill).
+description: Use when the user wants to fire a single request from a collection or turn one into a curl: "send the login request", "hit this endpoint", "show me the curl for X", "download the report from this request", "open the HTML response". Sends one request and prints the response, or emits the equivalent curl command. NOT for running whole collections (use the run skill) or writing assertions (test skill).
 ---
 
 # golden send / curl
 
-Fire one request from a collection, or print its curl — fast, no full run.
+Fire one request from a collection, or print its curl. Fast, no full run.
 
 ## Send a request
 
@@ -37,7 +37,7 @@ golden send "My API" "Download report" --output report.pdf --max-size 10485760
 golden curl <COLLECTION> <REQUEST> [flags]
 ```
 
-Emits the equivalent curl to paste anywhere. Flags map to curl: `--mask` (hide Authorization/Cookie/API-key values — use when sharing), `-L/--follow`, `-i/--include`, `-s/--silent`, `-k/--insecure`, `-f/--fail`, `--compressed`, `-w/--timing`, `--download` (`-O -J`).
+Emits the equivalent curl to paste anywhere. Flags map to curl: `--mask` (hide Authorization/Cookie/API-key values; use when sharing), `-L/--follow`, `-i/--include`, `-s/--silent`, `-k/--insecure`, `-f/--fail`, `--compressed`, `-w/--timing`, `--download` (`-O -J`).
 
 ```bash
 golden curl "My API" "Login" --mask        # safe to paste in a ticket
@@ -50,5 +50,5 @@ golden curl "My API" "Login" -L -i          # follow redirects, include headers
 - **Duplicate request names within a collection → the first match wins, silently.** The sample has "Get All Users" in two folders; `send`/`curl` hit the first. Use a unique request name to be sure.
 - `<COLLECTION>` takes a collection's `info.name` OR a file path; `<REQUEST>` is always the request name.
 - Unknown collection or request → **exit 2** (so a typo fails CI rather than passing quietly).
-- `--mask` before sharing any curl — redacts secret-bearing headers.
+- `--mask` before sharing any curl; it redacts secret-bearing headers.
 - Assert on the response → `test` skill. Run many requests → `run` skill.

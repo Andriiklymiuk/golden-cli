@@ -30,7 +30,7 @@ pub fn run_newman(collection_path: &Path) -> Result<NormRun, String> {
         ])
         .status()
         .map_err(|e| format!("failed to spawn newman: {e}"))?;
-    // newman exits non-zero when assertions fail; that is expected — we read the report regardless.
+    // newman exits non-zero when assertions fail; that is expected; we read the report regardless.
     let _ = status;
 
     let raw = std::fs::read_to_string(&out_path)

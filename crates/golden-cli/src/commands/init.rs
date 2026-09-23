@@ -1,4 +1,4 @@
-//! `golden init` — seed sample collection + create collections/.
+//! `golden init`: seed sample collection + create collections/.
 
 use golden_core::init::{seed_sample, SeedOutcome};
 

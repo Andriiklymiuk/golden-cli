@@ -117,7 +117,7 @@ pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
 
 /// The `--reporter json-stream` run loop: NDJSON events (collection start,
 /// each request as it completes, one terminal `done` with the merged result)
-/// written to stdout — or to `--output` — flushed after every line so
+/// written to stdout (or to `--output`), flushed after every line so
 /// consumers see live progress. Exit codes match the json reporter.
 fn execute_stream(
     args: &RunArgs,

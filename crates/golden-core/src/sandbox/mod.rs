@@ -18,7 +18,7 @@ pub enum Scope {
     Environment,
     Globals,
     Collection,
-    /// `pm.variables.set` — request-local, but the extension/newman both fold it
+    /// `pm.variables.set`: request-local, but the extension/newman both fold it
     /// into the active variable set for chaining; we treat it as Collection.
     Local,
 }
@@ -41,7 +41,7 @@ pub enum ScopeOp {
 /// Everything a script needs as input + everything it produces as output.
 #[derive(Debug, Default)]
 pub struct ScriptOutcome {
-    /// Assertions from `pm.test(...)` (test scripts) — empty for pre-request scripts.
+    /// Assertions from `pm.test(...)` (test scripts); empty for pre-request scripts.
     pub assertions: Vec<Assertion>,
     /// Scope mutations to apply (write-back / chaining).
     pub mutations: Vec<ScopeOp>,

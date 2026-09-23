@@ -7,7 +7,7 @@ use golden_core::model::{Collection, Item};
 
 /// A compiled request filter: an optional name glob plus an optional HTTP-method
 /// allow-list. A `None` glob matches every name; an empty method list matches every
-/// method. The two compose — a request must pass both to be kept.
+/// method. The two compose: a request must pass both to be kept.
 pub struct Filter {
     matcher: Option<GlobMatcher>,
     methods: Option<Vec<String>>,

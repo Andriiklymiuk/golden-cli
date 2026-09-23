@@ -83,7 +83,7 @@ fn collect_units<'a>(
 }
 
 /// Run a collection (collection-run precedence: all pm.* scopes fold into one
-/// active variable map; later writes win — Postman-runtime style).
+/// active variable map; later writes win, Postman-runtime style).
 pub fn run(coll: &Collection, scopes: &VarScopes, iterations: u32, cfg: &HttpConfig) -> RunResult {
     run_with_bail(coll, scopes, iterations, cfg, false)
 }
@@ -135,7 +135,7 @@ pub fn run_with_cancel(
 }
 
 /// As `run_with_cancel`, plus a streaming `progress` callback invoked with the
-/// cumulative completed-request count after EACH request finishes — letting a
+/// cumulative completed-request count after EACH request finishes, letting a
 /// long collection run report per-request progress as it goes.
 pub fn run_with_progress(
     coll: &Collection,
@@ -179,7 +179,7 @@ pub type RequestEventHandler<'a> = &'a mut dyn FnMut(&RequestResult, u32, usize)
 
 /// As `run_with_cancel`, plus a per-request event callback invoked with the
 /// full `RequestResult`, the 1-based iteration index, and the cumulative
-/// completed-request count right after EACH request finishes — letting a
+/// completed-request count right after EACH request finishes, letting a
 /// consumer stream live results as the run progresses. `data`, as in
 /// `run_with_options`, drives data-driven runs.
 pub fn run_with_events(
@@ -590,7 +590,7 @@ mod tests {
     fn runs_collection_and_folder_scripts_around_request() {
         // collection-prereq sets a var, folder-prereq sets another, folder-test
         // asserts BOTH are visible (proving pre order ran), collection-test runs
-        // too. The request itself has no scripts — before ancestor support these
+        // too. The request itself has no scripts; before ancestor support these
         // assertions never ran (collect_items skipped folder/collection items).
         let server = MockServer::start();
         server.mock(|when, then| {

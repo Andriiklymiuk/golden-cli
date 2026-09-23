@@ -80,9 +80,9 @@ fn send_current(app: &mut App, send_handle: &mut Option<SendHandle>) {
     }
     if let Some((coll, target_path)) = app.selected_send_target() {
         app.sending = true;
-        // Just the verb — the status bar owns the " · Esc cancel " suffix while
+        // Just the verb. The status bar owns the " · Esc cancel " suffix while
         // `app.sending` is true (avoids a doubled hint).
-        app.status = "sending\u{2026}".into();
+        app.status = "sending...".into();
         app.last_assertions.clear();
         app.last_script_error = None;
         let workspace = app.collections_dir.clone();
@@ -111,7 +111,7 @@ fn replay_selected_history(app: &mut App, send_handle: &mut Option<SendHandle>) 
         return;
     };
     app.sending = true;
-    app.status = "replaying\u{2026}".into();
+    app.status = "replaying...".into();
     app.last_assertions.clear();
     app.last_script_error = None;
     app.mode = Mode::Normal;
@@ -126,7 +126,7 @@ fn replay_selected_history(app: &mut App, send_handle: &mut Option<SendHandle>) 
 }
 
 /// Run the node under the cursor: a request runs (with its tests), a folder runs
-/// its subtree, a collection runs the whole collection — all via the run overlay.
+/// its subtree, a collection runs the whole collection, all via the run overlay.
 fn run_selected(
     app: &mut App,
     send_handle: &mut Option<SendHandle>,
@@ -210,7 +210,7 @@ pub fn handle_key(
     app.show_welcome = false;
 
     // Ctrl+C always quits, from any mode. In raw mode the terminal does NOT turn
-    // Ctrl+C into a signal, so the app must handle it — otherwise it looks frozen.
+    // Ctrl+C into a signal, so the app must handle it, otherwise it looks frozen.
     // This is the universal escape hatch (Esc only closes modals).
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
         app.should_quit = true;
@@ -239,7 +239,7 @@ pub fn handle_key(
         if app.mode == Mode::Run {
             // Cancel an *in-flight* run (checked between requests) and report it.
             // A finished run still shows its results in Mode::Run; dismissing that
-            // overlay must just close — "run cancelled" there would be misleading.
+            // overlay must just close; "run cancelled" there would be misleading.
             let was_running = app.run.running;
             if let Some(h) = run_handle.take() {
                 h.cancel();
@@ -430,7 +430,7 @@ pub fn handle_key(
         return;
     }
     // Ctrl/Cmd/Alt+Enter = send from anywhere, for terminals that report the chord.
-    // (Plain Enter on a request row also sends — see the match below.)
+    // (Plain Enter on a request row also sends; see the match below.)
     if key.code == KeyCode::Enter
         && key
             .modifiers
@@ -505,7 +505,7 @@ pub fn handle_key(
                 app.status = "select a request first".into();
             }
         }
-        // Tree CRUD keys — only active when the tree pane is focused.
+        // Tree CRUD keys: only active when the tree pane is focused.
         KeyCode::Char('a') if app.focus == Pane::Tree => {
             if !app.open_add_request_prompt() {
                 app.status = "select a collection or folder first".into();
@@ -536,7 +536,7 @@ pub fn handle_key(
         KeyCode::Char('[') if app.focus == Pane::Tree => {
             app.reorder_up();
         }
-        // `m` in the tree pane — move selected item to another collection.
+        // `m` in the tree pane: move selected item to another collection.
         // Prompts via status and uses collection index from a pick overlay.
         // For now, wire to Mode::Move prompt: open the move-to-collection picker.
         KeyCode::Char('m') if app.focus == Pane::Tree => {
@@ -1023,7 +1023,7 @@ mod tests {
     fn capital_c_on_folder_row_does_not_open_overlay() {
         use crate::tui::app::Mode;
         let mut app = make_app(J);
-        app.selected = 0; // collection header — not a request
+        app.selected = 0; // collection header, not a request
         handle_key(
             &mut app,
             key(KeyCode::Char('C')),
@@ -1131,7 +1131,7 @@ mod tests {
         // The script/transport error is also surfaced on the Tests tab (which now
         // renders even with no response), so last_script_error must be populated.
         assert_eq!(app.last_script_error.as_deref(), Some("connection refused"));
-        // The stale "sending…" status must be cleared after completion.
+        // The stale "sending..." status must be cleared after completion.
         assert!(app.status.is_empty(), "status cleared, got: {}", app.status);
     }
 
@@ -2018,7 +2018,7 @@ mod tests {
         let coll_path = dir.path().join("coll.json");
         app.selected = 1;
         app.request_tab = RequestTab::GraphqlVariables;
-        // Open the variables editor (buffer starts empty — no variables yet).
+        // Open the variables editor (buffer starts empty, no variables yet).
         handle_key(
             &mut app,
             key(KeyCode::Char('e')),

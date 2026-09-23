@@ -1,5 +1,5 @@
 ---
-description: Run Postman v2.1 collections with the golden CLI — whole directory or a slice, with an environment, filter, iterations, and CI reporters (pretty/junit/json/tap). Pass what to run in plain words (e.g. "all collections", "just the auth collection against staging", "everything with junit output for CI"); empty = run collections/.
+description: Run Postman v2.1 collections with the golden CLI: whole directory or a slice, with an environment, filter, iterations, and CI reporters (pretty/junit/json/tap). Pass what to run in plain words (e.g. "all collections", "just the auth collection against staging", "everything with junit output for CI"); empty = run collections/.
 ---
 
 Run the golden **run** flow for the request in `$ARGUMENTS`.

@@ -1,4 +1,4 @@
-//! `golden openapi` — convert discovered collections into an OpenAPI 3.0 spec.
+//! `golden openapi`: convert discovered collections into an OpenAPI 3.0 spec.
 //!
 //! Each request becomes a path operation: method + path (with `{{var}}` / `:param` →
 //! `{param}`), query + path parameters, a request body example from the raw/GraphQL body,
@@ -109,7 +109,7 @@ fn build_spec(collections: &[Collection], args: &OpenapiArgs) -> Value {
         // every query/mutation is a POST to the same URL). OpenAPI allows one operation
         // per path+method, so the first request maps and the rest are summarized here.
         eprintln!(
-            "golden: openapi: {key} maps {count} extra request(s) — kept the first operation only"
+            "golden: openapi: {key} maps {count} extra request(s); kept the first operation only"
         );
     }
 
@@ -164,7 +164,7 @@ fn add_items(
             }
             None => {
                 if let Some(request) = &item.request {
-                    // Tag = "<collection> / <folder>" — folder names repeat across
+                    // Tag = "<collection> / <folder>". Folder names repeat across
                     // collections, so the prefix keeps tags globally unique.
                     let tag = match folder {
                         Some(f) => format!("{collection} / {f}"),

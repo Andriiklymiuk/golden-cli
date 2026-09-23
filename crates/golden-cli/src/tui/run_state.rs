@@ -60,7 +60,7 @@ fn line_for(rr: &RequestResult) -> (String, bool, String) {
         let status = rr
             .status
             .map(|s| s.to_string())
-            .unwrap_or_else(|| "\u{2014}".into());
+            .unwrap_or_else(|| "-".into());
         (rr.name.clone(), ok, status)
     }
 }

@@ -11,7 +11,7 @@ pub struct NormRequest {
     pub assertions: Vec<(String, bool)>,
 }
 
-/// A whole collection run, flattened (iteration 1 only — corpus uses 1 iteration).
+/// A whole collection run, flattened (iteration 1 only; corpus uses 1 iteration).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NormRun {
     pub requests: Vec<NormRequest>,

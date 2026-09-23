@@ -1,4 +1,4 @@
-//! Pretty (default) reporter — colored tree:
+//! Pretty (default) reporter: colored tree:
 //! collection → iteration → request → assertions, with timing and a summary line.
 //! Colors are applied only when `color` is true (the dispatcher passes the
 //! tty/NO_COLOR-aware decision via owo-colors' if_supports_color upstream).
@@ -36,7 +36,7 @@ impl Reporter for PrettyReporter {
                 for s in &collection.stats {
                     writeln!(
                         out,
-                        "    {} — avg {:.2}ms min {}ms max {}ms",
+                        "    {} - avg {:.2}ms min {}ms max {}ms",
                         s.name, s.avg_ms, s.min_ms, s.max_ms
                     )?;
                 }

@@ -1,4 +1,4 @@
-//! SPIKE (golden-core Task 8) — does real chai.js + pm.test run under rquickjs 0.6?
+//! SPIKE (golden-core Task 8): does real chai.js + pm.test run under rquickjs 0.6?
 //!
 //! This is throwaway exploratory code, NOT production. It exists to DECIDE the
 //! sandbox strategy for Plan B: real chai.js vs a hand-written `pm.expect` subset.
@@ -152,7 +152,7 @@ fn load_chai(ctx: &Context) -> bool {
         Ok(s) => s,
         Err(_) => {
             println!(
-                "\n[chai] /tmp/chai.js not found — skipping real-chai path. \
+                "\n[chai] /tmp/chai.js not found, skipping real-chai path. \
                  (download with: curl -sL https://cdnjs.cloudflare.com/ajax/libs/chai/4.4.1/chai.js -o /tmp/chai.js)"
             );
             return false;
@@ -162,7 +162,7 @@ fn load_chai(ctx: &Context) -> bool {
 
     ctx.with(|ctx| {
         // chai's UMD wrapper probes for `global`/`self`/`window`. QuickJS has
-        // none of these by default — only `globalThis`. Alias them so the UMD
+        // none of these by default, only `globalThis`. Alias them so the UMD
         // factory attaches `chai` to a place we can reach.
         let prep = r#"
             var global = globalThis;
@@ -192,7 +192,7 @@ fn load_chai(ctx: &Context) -> bool {
             return false;
         }
 
-        // Register Postman's `.to.have.status(n)` — NOT stock chai. Postman adds
+        // Register Postman's `.to.have.status(n)`, NOT stock chai. Postman adds
         // it via chai.use(plugin). We replicate the essence: an assertion method
         // `status` that compares the (Postman-shaped) response's `.code`.
         // In real Postman the asserted object is a response wrapper exposing
@@ -334,7 +334,7 @@ fn extract_error_message(e: &CaughtError) -> String {
             .or_else(|| exc.as_object().get::<_, String>("message").ok())
             .unwrap_or_else(|| "exception (no message)".to_string()),
         CaughtError::Value(val) => {
-            // Thrown object that isn't an Error instance — read `.message`.
+            // Thrown object that isn't an Error instance: read `.message`.
             if let Some(obj) = val.as_object() {
                 if let Ok(msg) = obj.get::<_, String>("message") {
                     return msg;
@@ -380,7 +380,7 @@ fn run_script(ctx: &Context, script: &str, body: &str) {
         let _ = ctx.eval::<(), _>(repoint).catch(&ctx);
 
         if let Err(e) = ctx.eval::<(), _>(script).catch(&ctx) {
-            // A throw *outside* pm.test (e.g. a syntax/setup error) — surface it.
+            // A throw *outside* pm.test (e.g. a syntax/setup error): surface it.
             println!("[run] script-level error: {e}");
         }
     });
@@ -414,7 +414,7 @@ pm.test('user id matches', function() {
 });
 "#;
 
-// Deliberately failing — confirms chai's AssertionError message is captured.
+// Deliberately failing: confirms chai's AssertionError message is captured.
 const SCRIPT_EXPECT_FAIL: &str = r#"
 pm.test('NEGATIVE: status should be 404 (expected to fail)', function() {
     pm.response.to.have.status(404);

@@ -1,4 +1,4 @@
-//! `golden curl <collection> <request>` — print a curl command for one request.
+//! `golden curl <collection> <request>`: print a curl command for one request.
 
 use golden_core::curl::{generate, CurlOptions};
 use golden_core::env::resolve;

@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(out, r#"{"zeta":"42","alpha":"x","mid":"y"}"#);
     }
 
-    // ---- Postman dynamic variables ({{$guid}}, {{$timestamp}}, …) ----
+    // ---- Postman dynamic variables ({{$guid}}, {{$timestamp}}, ...) ----
 
     #[test]
     fn resolves_dynamic_guid_as_uuid_v4() {

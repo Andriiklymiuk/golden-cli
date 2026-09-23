@@ -1,6 +1,6 @@
 //! `golden doctor`: workspace + setup health. Reports problems and how to fix
 //! them; `--fix` applies the safe ones (currently: seed `collections/` when none
-//! are found). Offline — no network.
+//! are found). Offline, no network.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -24,7 +24,7 @@ pub fn execute(fix: bool, collections_override: &[String]) -> i32 {
 
     if files.is_empty() {
         if fix {
-            println!("• no collections found — seeding via `golden init`…");
+            println!("• no collections found, seeding via `golden init`...");
             return crate::commands::init::execute();
         }
         println!("✗ no collections found under collections/ (.golden/, .retriever/).");
@@ -68,7 +68,7 @@ pub fn execute(fix: bool, collections_override: &[String]) -> i32 {
     }
     if warnings > 0 {
         println!(
-            "\ngolden doctor: OK ({warnings} warning(s) — unresolved vars may be set at runtime or via --env)."
+            "\ngolden doctor: OK ({warnings} warning(s); unresolved vars may be set at runtime or via --env)."
         );
     } else {
         println!("\ngolden doctor: OK");

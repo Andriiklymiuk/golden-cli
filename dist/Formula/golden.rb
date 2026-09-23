@@ -6,7 +6,7 @@
 # pattern (on_macos/on_linux x Hardware::CPU). Version + sha256 are filled in
 # per-release by cargo-dist; the values below are placeholders for review.
 class Golden < Formula
-  desc "Run and test Postman v2.1 collections from the terminal — CLI for Golden Retriever"
+  desc "Run and test Postman v2.1 collections from the terminal: CLI for Golden Retriever"
   homepage "https://github.com/Andriiklymiuk/golden-cli"
   version "2.0.8"
 

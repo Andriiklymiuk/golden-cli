@@ -13,7 +13,7 @@ use golden_core::model::{Collection, Item};
 use golden_core::result::RunResult;
 use golden_core::runner::{run_single, run_with_progress, SingleOutcome};
 
-/// Default per-request timeout in the TUI so a hung server cannot wedge `sending…`.
+/// Default per-request timeout in the TUI so a hung server cannot wedge `sending...`.
 pub const TUI_TIMEOUT_MS: u64 = 30_000;
 
 /// The HttpConfig the TUI uses for sends and runs (timeout-bounded).
@@ -458,7 +458,7 @@ mod tests {
 
     #[test]
     fn tui_http_config_is_timeout_bounded() {
-        // The central fix for the "sending… forever" bug: the TUI must send with a
+        // The central fix for the "sending... forever" bug: the TUI must send with a
         // bounded timeout (not HttpConfig::default()'s timeout_ms = None).
         assert_eq!(TUI_TIMEOUT_MS, 30_000);
         assert_eq!(tui_http_config().timeout_ms, Some(TUI_TIMEOUT_MS));
@@ -592,7 +592,7 @@ mod tests {
     #[test]
     fn spawn_run_streams_progress_then_done() {
         // A two-request collection should emit Progress messages (cumulative 1, 2)
-        // ahead of the final Done — that streaming is what advances the gauge live.
+        // ahead of the final Done; that streaming is what advances the gauge live.
         let server = MockServer::start();
         server.mock(|when, then| {
             when.path("/a");

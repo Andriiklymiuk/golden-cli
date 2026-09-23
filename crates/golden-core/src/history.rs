@@ -19,7 +19,7 @@ pub fn disabled_flag_path(workspace: &Path) -> PathBuf {
 
 /// Create `.golden/` and make its runtime files self-ignoring for git (the
 /// cargo `target/` pattern): a `.gitignore` is dropped inside on first use so
-/// history never pollutes the host repo. Only runtime files are ignored —
+/// history never pollutes the host repo. Only runtime files are ignored;
 /// collections stored in `.golden/` stay committable. An existing `.gitignore`
 /// is left untouched.
 fn ensure_dir(dir: &Path) -> std::io::Result<()> {
@@ -28,13 +28,13 @@ fn ensure_dir(dir: &Path) -> std::io::Result<()> {
     if !gitignore.exists() {
         fs::write(
             &gitignore,
-            "# Runtime files written by the golden CLI — not meant to be committed.\nhistory.jsonl\nhistory.disabled\n",
+            "# Runtime files written by the golden CLI, not meant to be committed.\nhistory.jsonl\nhistory.disabled\n",
         )?;
     }
     Ok(())
 }
 
-/// Restrict the history file to the current user (0600) — it can contain
+/// Restrict the history file to the current user (0600): it can contain
 /// request data even with masking on. Best-effort; no-op on non-unix.
 fn restrict_permissions(path: &Path) {
     #[cfg(unix)]

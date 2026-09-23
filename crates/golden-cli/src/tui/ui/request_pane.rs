@@ -1,4 +1,4 @@
-//! The middle pane: read-only detail of the selected request — method + resolved
+//! The middle pane: read-only detail of the selected request: method + resolved
 //! URL, headers, body, and a tests count. Editing is Spec 3.
 
 use ratatui::layout::Rect;
@@ -135,7 +135,7 @@ pub fn draw_request(frame: &mut Frame, app: &App, area: Rect) {
         }
         Some(_) => {
             lines.push(Line::styled(
-                "Folder — select a request to view detail",
+                "Folder: select a request to view detail",
                 Style::default().fg(Color::DarkGray),
             ));
         }

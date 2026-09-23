@@ -1,5 +1,5 @@
 //! `golden upgrade` (alias `update`): self-upgrade via the original install
-//! method — Homebrew, the cargo-dist shell installer, or (Windows) print the
+//! method: Homebrew, the cargo-dist shell installer, or (Windows) print the
 //! PowerShell one-liner since a running .exe can't overwrite itself.
 
 use std::path::{Path, PathBuf};
@@ -54,7 +54,7 @@ pub fn execute() -> i32 {
         cfg!(windows),
     ) {
         InstallMethod::Homebrew => {
-            println!("Homebrew install detected — upgrading via brew…");
+            println!("Homebrew install detected, upgrading via brew...");
             let _ = Command::new("brew").arg("update").status();
             // Homebrew 5 "ask mode" prompts before upgrading; the user already
             // confirmed by running `golden upgrade`, so skip the second prompt.
@@ -74,7 +74,7 @@ pub fn execute() -> i32 {
             }
         }
         InstallMethod::Script => {
-            println!("Re-running the install script for the latest release…");
+            println!("Re-running the install script for the latest release...");
             match run_installer() {
                 Ok(()) => {
                     println!("Upgraded.");
@@ -87,7 +87,7 @@ pub fn execute() -> i32 {
             }
         }
         InstallMethod::Windows => {
-            println!("Windows install — run this in a new PowerShell window to upgrade:");
+            println!("Windows install. Run this in a new PowerShell window to upgrade:");
             println!("  irm {INSTALLER_PS1} | iex");
             0
         }

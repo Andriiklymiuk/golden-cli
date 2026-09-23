@@ -1,5 +1,5 @@
 //! Discover and parse collection JSON files using the existing `discovery` and
-//! `load` crate modules. This is a thin TUI adapter — the TUI and the headless
+//! `load` crate modules. This is a thin TUI adapter: the TUI and the headless
 //! CLI see exactly the same files.
 
 use std::path::{Path, PathBuf};
@@ -37,7 +37,7 @@ pub fn discover_env_profiles(workspace: &Path) -> Vec<(String, PathBuf)> {
 }
 
 /// Discover every `*.json` file reachable from `collections_overrides` (or the
-/// default roots — `collections/`, `.retriever/`, `.golden/`) under `workspace`,
+/// default roots: `collections/`, `.retriever/`, `.golden/`) under `workspace`,
 /// then parse each as a Postman v2.1 Collection.
 ///
 /// Files that fail to parse are skipped; a human-readable error is pushed into
@@ -47,7 +47,7 @@ pub fn load_collections(
     workspace: &Path,
     collections_overrides: &[String],
 ) -> (Vec<LoadedCollection>, Vec<String>) {
-    // Reuse the existing discovery logic — same roots the headless CLI uses.
+    // Reuse the existing discovery logic, same roots the headless CLI uses.
     let env_var = crate::discovery::env_paths();
     let mut paths = crate::discovery::discover(workspace, collections_overrides, env_var);
     paths.sort();

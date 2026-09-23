@@ -117,7 +117,7 @@ pub struct DownloadInfo {
     pub suggested_filename: Option<String>,
 }
 
-/// Stream a response body to `target`. Enforces `size_cap` (bytes) if set — on
+/// Stream a response body to `target`. Enforces `size_cap` (bytes) if set. On
 /// overflow the partial file is removed and an Err is returned. Returns the
 /// server-suggested filename (from Content-Disposition) for the caller to honor.
 /// The existing `send` function is NOT changed; this is a separate path.

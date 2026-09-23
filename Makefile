@@ -1,4 +1,4 @@
-# golden CLI release helper — run from the repo root. Mirrors corgi's Makefile.
+# golden CLI release helper. Run from the repo root. Mirrors corgi's Makefile.
 #
 #   make incrementVersionPatch     # then: git commit -am "release" && git push
 #
@@ -20,7 +20,7 @@ VERSION := $(shell grep -E -o '^version = "[^"]*"' $(CLI_MANIFEST) | head -1 | a
 getVersion:
 	@echo $(VERSION)
 
-# Used by .github/workflows/tag.yml — exports the CLI VERSION into the job env.
+# Used by .github/workflows/tag.yml; exports the CLI VERSION into the job env.
 getActionVersion:
 	@if [ -n "$(GITHUB_ENV)" ]; then \
 		echo "VERSION=$(VERSION)" >> "$(GITHUB_ENV)"; \
@@ -51,7 +51,7 @@ incrementVersionMajor:
 # match the current CLI VERSION. Called by every incrementVersion* target via a
 # sub-make, so VERSION reflects the just-applied bump (not the pre-bump value).
 # Only the top-level "version" key is touched. Also refreshes Cargo.lock's
-# workspace entries — cargo only rewrites the lock on the next build, so without
+# workspace entries: cargo only rewrites the lock on the next build, so without
 # this the bump commit would ship a stale lock and the lock change would leak
 # into a later unrelated commit.
 syncPluginVersion:

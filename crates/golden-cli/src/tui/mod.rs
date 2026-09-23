@@ -1,4 +1,4 @@
-//! The interactive `golden` TUI — a lazygit/k9s-style terminal surface for
+//! The interactive `golden` TUI: a lazygit/k9s-style terminal surface for
 //! browsing Postman v2.1 collections, sending requests, running collections,
 //! and inspecting responses. Launched when `golden`/`gr` runs with no subcommand.
 //!

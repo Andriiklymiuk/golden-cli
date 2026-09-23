@@ -47,15 +47,15 @@ pub enum Mode {
 }
 
 /// What tree-CRUD operation a prompt is driving.
-// Note: not `PartialEq`/`Eq` — `DownloadResponse` carries a `Request`, which does
+// Note: not `PartialEq`/`Eq`: `DownloadResponse` carries a `Request`, which does
 // not implement them.
 #[derive(Debug, Clone)]
 pub enum PromptOp {
-    /// Add a new request — carries (collection_index, parent_item_path, default_method).
+    /// Add a new request; carries (collection_index, parent_item_path, default_method).
     AddRequest { ci: usize, parent: Vec<usize> },
-    /// Add a new folder — carries (collection_index, parent_item_path).
+    /// Add a new folder; carries (collection_index, parent_item_path).
     AddFolder { ci: usize, parent: Vec<usize> },
-    /// Rename an existing item by its current name — carries (ci, old_name).
+    /// Rename an existing item by its current name; carries (ci, old_name).
     Rename { ci: usize, old_name: String },
     /// Create a brand-new top-level collection in the given directory.
     CreateCollection { dir: std::path::PathBuf },
@@ -219,7 +219,7 @@ pub struct App {
     /// for the `Mode::History` overlay.
     pub history: Vec<golden_core::history::HistoryEntry>,
     /// Index of the highlighted entry in `history` (the History overlay shows
-    /// newest first, so this indexes the display order — see `history_display`).
+    /// newest first, so this indexes the display order; see `history_display`).
     pub history_selected: usize,
     /// Collection index whose variables the `Mode::Variables` overlay manages.
     pub var_ci: usize,
@@ -474,7 +474,7 @@ impl App {
             None => return,
         };
         // Resolve which collection owns this session's path.
-        // `selected_request_path` returns (ci, item_path) — but we stored only
+        // `selected_request_path` returns (ci, item_path), but we stored only
         // the item_path in the session.  Recover ci from the current selection.
         let ci = match self.current_row().and_then(|r| r.path.first().copied()) {
             Some(c) => c,
@@ -679,7 +679,7 @@ impl App {
                         self.status = format!("duplicated '{name}'");
                         // The new file will be picked up by the watcher;
                         // for tests / immediate reload we add it ourselves.
-                        // We don't reload here — the watcher handles it in the real loop.
+                        // We don't reload here; the watcher handles it in the real loop.
                     }
                     Err(e) => self.status = format!("duplicate failed: {e}"),
                 }
@@ -1165,7 +1165,7 @@ impl App {
             }
         };
         if row.kind == NodeKind::Collection {
-            self.status = "cannot move a collection — select a request or folder".into();
+            self.status = "cannot move a collection; select a request or folder".into();
             return false;
         }
         if self.collections.len() < 2 {
@@ -1254,7 +1254,7 @@ impl App {
                     Some(c) => c,
                     None => return,
                 };
-                // Err means out-of-range — silently ignore (already at boundary).
+                // Err means out-of-range: silently ignore (already at boundary).
                 if golden_core::store::move_item_in_container(
                     &mut lc.collection.item,
                     container_path,
@@ -1391,7 +1391,7 @@ impl App {
                 return;
             }
         };
-        // No folders to pick — drop at root directly.
+        // No folders to pick, so drop at root directly.
         if folder_names.is_empty() {
             self.mode = Mode::Normal;
             self.move_to_collection_folder(target_ci, None);
@@ -1917,7 +1917,7 @@ mod tests {
     #[test]
     fn build_curl_for_selected_is_none_on_non_request_row() {
         let mut app = app_with(J);
-        app.selected = 1; // "auth" folder — not a request
+        app.selected = 1; // "auth" folder, not a request
         assert!(app.build_curl_for_selected().is_none());
     }
 
@@ -2453,7 +2453,7 @@ mod crud_integration_tests {
         let (mut app, dir) = app_with_file(J);
         app.selected = 1; // "ping"
 
-        // Start delete — should enter Confirm mode.
+        // Start delete: should enter Confirm mode.
         app.start_delete_confirm();
         assert_eq!(app.mode, Mode::Confirm);
         let msg = app.confirm.as_ref().unwrap().message.clone();
@@ -2680,7 +2680,7 @@ mod crud_integration_tests {
     }
 }
 
-// ── move_reorder_op_tests: Task 14 — reorder ([/]) and move (m) ──────────────
+// ── move_reorder_op_tests: Task 14: reorder ([/]) and move (m) ──────────────
 #[cfg(test)]
 mod move_reorder_op_tests {
     use super::*;

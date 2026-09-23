@@ -42,7 +42,7 @@ github-build-setup = "../../build-setup.yml"
 # Use the GitHub-hosted runners for the musl targets (taiki-e/setup-cross-toolchain-action
 # handles the musl cross-compilation toolchain installation on ubuntu-latest).
 [dist.github-custom-runners]
-# aarch64 musl on a native arm64 runner — cross-compiling the C quickjs dep from
+# aarch64 musl on a native arm64 runner: cross-compiling the C quickjs dep from
 # x86 fails; native arm64 builds it like x86 musl. x86 musl stays on x86.
 aarch64-unknown-linux-musl = "ubuntu-24.04-arm"
 x86_64-unknown-linux-musl = "ubuntu-latest"

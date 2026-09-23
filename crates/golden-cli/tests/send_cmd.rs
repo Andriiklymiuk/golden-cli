@@ -323,7 +323,7 @@ fn send_accepts_direct_file_path_outside_collection_roots() {
             .header("content-type", "application/json")
             .body("{\"ok\":true}");
     });
-    // Collection lives in a temp dir with NO collections/ root anywhere —
+    // Collection lives in a temp dir with NO collections/ root anywhere,
     // exactly how the VS Code extension sends unsaved panel edits.
     let outside = tempdir().unwrap();
     let coll = format!(

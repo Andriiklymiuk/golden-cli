@@ -2,7 +2,7 @@
 //!
 //! Uses clap_complete's **dynamic** engine: `run()` (lib.rs) calls `CompleteEnv`, so the
 //! completers below run at tab-time and suggest real collection names, request names and
-//! env names discovered from the workspace — not just static flags. `golden completion
+//! env names discovered from the workspace, not just static flags. `golden completion
 //! <shell>` prints the one line that wires this into a shell.
 
 use std::ffi::OsStr;
@@ -15,7 +15,7 @@ use golden_core::model::{Collection, Item};
 use crate::discovery::{discover, env_paths};
 use crate::load::load;
 
-/// `golden completion <shell>` — print how to enable dynamic completion for `shell`.
+/// `golden completion <shell>`: print how to enable dynamic completion for `shell`.
 pub fn execute(shell: Shell) -> i32 {
     let line = match shell {
         Shell::Bash => "source <(COMPLETE=bash golden)",
@@ -26,14 +26,14 @@ pub fn execute(shell: Shell) -> i32 {
         _ => "source <(COMPLETE=bash golden)",
     };
     println!(
-        "# golden dynamic completion for {shell} — add to your shell rc, then restart the shell:"
+        "# golden dynamic completion for {shell}. Add to your shell rc, then restart the shell:"
     );
     println!("{line}");
     0
 }
 
 /// Load every discovered collection in the cwd workspace, silently. Completion must never
-/// print, panic, or be slow on error — any failure yields no candidates.
+/// print, panic, or be slow on error; any failure yields no candidates.
 fn loaded() -> Vec<(PathBuf, Collection)> {
     let Ok(cwd) = std::env::current_dir() else {
         return Vec::new();
@@ -96,7 +96,7 @@ pub fn complete_requests(current: &OsStr) -> Vec<CompletionCandidate> {
     candidates(names, current)
 }
 
-/// Complete `--filter GLOB` (run / list): request and folder names — the things the
+/// Complete `--filter GLOB` (run / list): request and folder names, the things the
 /// glob matches against. Picking one runs exactly that request / that folder's requests.
 pub fn complete_filter(current: &OsStr) -> Vec<CompletionCandidate> {
     let mut names = Vec::new();

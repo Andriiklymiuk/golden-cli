@@ -38,7 +38,7 @@ impl EditField {
 pub struct EditSession {
     pub field: EditField,
     /// Index path into the collection's item tree (NOT including the collection
-    /// index — that lives on the `App` side as `collection_index`).
+    /// index; that lives on the `App` side as `collection_index`).
     pub path: Vec<usize>,
     pub buffer: String,
 }
@@ -112,7 +112,7 @@ fn existing_graphql_query(coll: &Collection, path: &[usize]) -> String {
 }
 
 /// Read the request's existing GraphQL variables at `path` as a JSON string,
-/// or None if there are none — so a query-only edit can preserve them.
+/// or None if there are none, so a query-only edit can preserve them.
 fn existing_graphql_variables_json(coll: &Collection, path: &[usize]) -> Option<String> {
     let s = initial_text_for(coll, path, &EditField::GraphqlVariables);
     if s.trim().is_empty() {

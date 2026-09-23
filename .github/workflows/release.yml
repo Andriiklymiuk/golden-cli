@@ -105,7 +105,7 @@ jobs:
           # Linux x86_64 musl (static)
           - os: ubuntu-latest
             targets: [x86_64-unknown-linux-musl]
-          # Linux aarch64 musl (static) — built on a NATIVE arm64 runner.
+          # Linux aarch64 musl (static), built on a NATIVE arm64 runner.
           # Cross-compiling rquickjs/quickjs (C + bindgen) from x86 to aarch64
           # fails; a native arm64 runner makes this a native build like x86 musl.
           - os: ubuntu-24.04-arm
@@ -116,7 +116,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # rquickjs/bindgen needs libclang on Windows; GitHub preinstalls LLVM here.
-      # Key off matrix.os, not runner.os — the runner context is unavailable in a
+      # Key off matrix.os, not runner.os: the runner context is unavailable in a
       # job-level env block (only inside steps), and that parse error blocks the
       # whole workflow from being dispatched.
       LIBCLANG_PATH: ${{ matrix.os == 'windows-latest' && 'C:\Program Files\LLVM\bin' || '' }}
@@ -212,7 +212,7 @@ jobs:
 
   # ── github-release (create the published GitHub Release directly) ─────────
   # cargo-dist 0.32's `dist host` exits 0 but creates NO GitHub release here, so
-  # we publish the artifacts it BUILT using `gh release` instead — reliable and
+  # we publish the artifacts it BUILT using `gh release` instead, which is reliable and
   # transparent. Collects the per-platform archives, installers and checksums
   # (deduped by basename) and creates a published, latest release in one shot.
   # The homebrew formula (golden.rb) is pushed to the tap by the job below, not
@@ -241,7 +241,7 @@ jobs:
           merge-multiple: true
 
       # Build the release body from the actual commit history between the last
-      # release tag and this one — not a bare link to a CHANGELOG. Readers see
+      # release tag and this one, not a bare link to a CHANGELOG. Readers see
       # exactly what shipped, right on the Release page.
       - name: Build release notes from commit history
         run: |
@@ -265,7 +265,7 @@ jobs:
                 HANDLE_CACHE[$email]="$login"
               fi
               if [ -n "$login" ]; then author="@${login}"; else author="$name"; fi
-              printf '%s\n' "- ${subj} ([\`${short}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${sha})) — ${author}"
+              printf '%s\n' "- ${subj} ([\`${short}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${sha})) by ${author}"
             done < <(git log --no-merges --pretty=format:'%H%x09%h%x09%s%x09%an%x09%ae' "$1")
           }
 
@@ -280,7 +280,7 @@ jobs:
               echo
               echo "**Full diff:** https://github.com/${GITHUB_REPOSITORY}/compare/$PREV...$TAG"
             else
-              echo "### First release — all commits"
+              echo "### First release: all commits"
               echo
               changelog "$TAG"
             fi
@@ -318,7 +318,7 @@ jobs:
         run: |
           TAG="${{ needs.plan.outputs.tag }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG exists — updating assets, notes and publishing."
+            echo "Release $TAG exists; updating assets, notes and publishing."
             gh release upload "$TAG" upload/* --clobber
             gh release edit "$TAG" --notes-file release-notes.md --draft=false --latest
           else
@@ -367,7 +367,7 @@ jobs:
           git config user.name "GitHub Action"
           git add "$NAME"
           if git diff --cached --quiet; then
-            echo "Formula $NAME unchanged — nothing to publish."
+            echo "Formula $NAME unchanged, nothing to publish."
           else
             git commit -m "golden ${{ needs.plan.outputs.tag }}"
             git push origin HEAD

@@ -3,7 +3,7 @@
 // are injected from Rust BEFORE this prelude is evaluated.
 
 (function () {
-  // ---- atob / btoa (base64 over latin1) — quickjs ships neither ------------
+  // ---- atob / btoa (base64 over latin1); quickjs ships neither ------------
   (function () {
     var T = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
     if (typeof globalThis.btoa === 'undefined') {
@@ -117,7 +117,7 @@
       text: function () { return rs.text; },
       json: function () { return JSON.parse(rs.text); },
     };
-    // pm.response.to — getter returns a fresh chai assertion on pm.response,
+    // pm.response.to: getter returns a fresh chai assertion on pm.response,
     // enabling pm.response.to.have.status(n) via the registered chai plugin.
     Object.defineProperty(pm.response, 'to', {
       get: function () { return pm.expect(pm.response); },
@@ -191,7 +191,7 @@
     };
   })();
 
-  // ---- pm.sendRequest(reqOrUrl, callback) — synchronous bridge --------------
+  // ---- pm.sendRequest(reqOrUrl, callback): synchronous bridge --------------
   pm.sendRequest = function (spec, cb) {
     // __pm_send returns a JSON string: { code, text, ... } or { __error }
     var raw = JSON.parse(__pm_send(spec));

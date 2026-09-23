@@ -12,7 +12,7 @@ jobs:
       # Built-in GITHUB_TOKEN is enough: it can push the tag AND dispatch
       # release.yml. GitHub blocks a token-pushed *tag* from triggering the
       # `push` event in release.yml, but workflow_dispatch is the documented
-      # exception — so no GH_PAT secret is required for full automation.
+      # exception, so no GH_PAT secret is required for full automation.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

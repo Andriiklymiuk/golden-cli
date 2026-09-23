@@ -2,9 +2,9 @@
 
 <img src="resources/icon.png" width="128" height="128" alt="golden">
 
-# 🦮 golden
+# golden
 
-**Run your Postman collections from the terminal — in CI, from an AI agent, or in a TUI.**
+**Run your Postman collections from the terminal: in CI, from an AI agent, or in a TUI.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Homebrew](https://img.shields.io/badge/install-brew-orange.svg)](#install)
@@ -30,9 +30,9 @@
 
 </div>
 
-A single static binary that runs the Postman v2.1 collections already in your repo — fires the requests, runs your `pm.*` test scripts, substitutes `.env` vars, and reports pass/fail with a CI/agent-friendly exit code. Run it bare for a full-screen TUI.
+A single static binary that runs the Postman v2.1 collections already in your repo. It fires the requests, runs your `pm.*` test scripts, substitutes `.env` vars, and reports pass/fail with a CI/agent-friendly exit code. Run it bare for a full-screen TUI.
 
-It's the command-line sibling of [Golden Retriever](https://github.com/Andriiklymiuk/golden-retriever) (the VS Code extension): **same git-synced `collections/` files**, edited in the editor, run in CI — no export, no second source of truth.
+It's the command-line sibling of [Golden Retriever](https://github.com/Andriiklymiuk/golden-retriever) (the VS Code extension): **same git-synced `collections/` files**, edited in the editor, run in CI. No export, no second source of truth.
 
 ## Quick start
 
@@ -47,27 +47,27 @@ golden                       # no args → interactive TUI
 
 ## Why
 
-- **Gate every PR** — `golden run collections/ --reporter junit --output results.xml`. Non-zero exit fails the build.
-- **Drive it from an AI agent** — non-interactive, speaks `--reporter json`, branchable exit codes, and ships a [Claude Code plugin](#drive-it-with-an-ai-agent).
-- **One file everywhere** — the same collection runs in your editor, your terminal, CI, and an agent.
-- **Nothing to install at runtime** — static musl Linux binaries (rustls, no OpenSSL), native macOS (Intel + Apple Silicon) and Windows.
+- **Gate every PR**: `golden run collections/ --reporter junit --output results.xml`. Non-zero exit fails the build.
+- **Drive it from an AI agent**: non-interactive, speaks `--reporter json`, branchable exit codes, and ships a [Claude Code plugin](#drive-it-with-an-ai-agent).
+- **One file everywhere**: the same collection runs in your editor, your terminal, CI, and an agent.
+- **Nothing to install at runtime**: static musl Linux binaries (rustls, no OpenSSL), native macOS (Intel + Apple Silicon) and Windows.
 - **Two binaries, identical:** `golden` and the short alias `gr`.
 
 ## Commands
 
 | Command                                           | What it does                                                                         |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `golden run [PATHS…]`                             | Run collections; reporters, `--filter`, `-X/--method`, `--env`, `--iterations`, `--data`, `--bail`. |
-| `golden list [PATHS…]`                            | List discovered collections + requests (`--filter`, `-X/--method`).                  |
+| `golden run [PATHS...]`                           | Run collections; reporters, `--filter`, `-X/--method`, `--env`, `--iterations`, `--data`, `--bail`. |
+| `golden list [PATHS...]`                          | List discovered collections + requests (`--filter`, `-X/--method`).                  |
 | `golden send <COLL> <REQ>`                        | Fire one request, print the response.                                                |
 | `golden curl <COLL> <REQ>`                        | Print the equivalent `curl` (`--mask` redacts secrets).                              |
 | `golden import <SOURCE>`                          | Import Postman / OpenAPI 3.x / Swagger 2.0 / curl / folder.                          |
-| `golden openapi [PATHS…]`                         | Export an OpenAPI 3.0 spec from the collections (`-o`, `--title`, `--server`).       |
+| `golden openapi [PATHS...]`                       | Export an OpenAPI 3.0 spec from the collections (`-o`, `--title`, `--server`).       |
 | `golden init`                                     | Create `collections/` and seed the sample.                                           |
 | `golden history <list\|replay N\|on\|off\|clear>` | Persisted request history.                                                           |
 | `golden doctor [--fix]`                           | Health-check the workspace; `--fix` seeds `collections/`.                            |
 | `golden upgrade` (alias `update`)                 | Self-update via your install method (brew / installer).                              |
-| `golden completion <shell>`                       | **Dynamic** shell completion — tab-completes collection / request / env names.       |
+| `golden completion <shell>`                       | **Dynamic** shell completion: tab-completes collection / request / env names.       |
 
 `--collections <PATH>` (repeatable) and `GOLDEN_COLLECTIONS_PATHS` override discovery on any command. `<COLL>` is a collection's `info.name` or a file path.
 
@@ -76,7 +76,7 @@ golden                       # no args → interactive TUI
 ```bash
 golden run collections/ --env .env.staging            # pick an environment
 golden run collections/ --filter 'Auth/*'             # only matching folders/requests
-golden run collections/ -X GET                        # only GETs — safe read-only sweep (no writes)
+golden run collections/ -X GET                        # only GETs, a safe read-only sweep (no writes)
 golden run collections/ --data users.csv              # data-driven: one iteration per row
 golden run collections/ --reporter junit --output results.xml   # CI report
 golden run collections/ --reporter json --output run.json       # machine-readable for an agent
@@ -109,13 +109,13 @@ golden is non-interactive and speaks JSON, so an agent (or any script) can run i
 /plugin install golden@golden
 ```
 
-Using another agent (Cursor, Codex, Copilot, …)? Install the skills via [skills.sh](https://www.skills.sh):
+Using another agent (Cursor, Codex, Copilot, etc.)? Install the skills via [skills.sh](https://www.skills.sh):
 
 ```text
 npx skills add Andriiklymiuk/golden-cli
 ```
 
-| Skill · command             | Ask Claude…                                                                     |
+| Skill · command             | Ask Claude...                                                                   |
 | --------------------------- | ------------------------------------------------------------------------------- |
 | `create` · `/golden-create` | _"scaffold collections for this corgi stack"_ · _"status check per service"_    |
 | `run` · `/golden-run`       | _"run the collections with JUnit output for CI"_                                |
@@ -161,14 +161,14 @@ npx skills add Andriiklymiuk/golden-cli
 }
 ```
 
-Read `.totals.failed_assertions` (or branch on the exit code); drill into `.collections[].iterations[].requests[].assertions[].error` for the exact failure. JUnit and TAP reporters are there too; `--output` is written even when the run fails. (Gotcha: a `--filter` matching nothing runs 0 requests and still exits 0 — check `.totals.requests`.)
+Read `.totals.failed_assertions` (or branch on the exit code); drill into `.collections[].iterations[].requests[].assertions[].error` for the exact failure. JUnit and TAP reporters are there too; `--output` is written even when the run fails. (Gotcha: a `--filter` matching nothing runs 0 requests and still exits 0, so check `.totals.requests`.)
 
 </details>
 
 ## Collections & environments
 
-- **Collections** are Postman v2.1 JSON under `collections/` (also `.golden/`, `.retriever/`) — the layout the [Golden Retriever](https://github.com/Andriiklymiuk/golden-retriever) extension reads/writes, so they live in git next to your code.
-- **Environments** are `.env` files — `--env <name|path>`; vars substitute into URLs/headers/bodies (`{{baseUrl}}`, `{{token}}`), plus Postman dynamic vars (`{{$guid}}`, `{{$timestamp}}`, `{{$randomEmail}}`, …).
+- **Collections** are Postman v2.1 JSON under `collections/` (also `.golden/`, `.retriever/`), the layout the [Golden Retriever](https://github.com/Andriiklymiuk/golden-retriever) extension reads/writes, so they live in git next to your code.
+- **Environments** are `.env` files (`--env <name|path>`); vars substitute into URLs/headers/bodies (`{{baseUrl}}`, `{{token}}`), plus Postman dynamic vars (`{{$guid}}`, `{{$timestamp}}`, `{{$randomEmail}}`, ...).
 - **Test scripts** run a `pm.*` / chai sandbox (assertions, `pm.environment.set` chaining, `pm.iterationData`, `setNextRequest`, crypto, `atob`/`btoa`); a conformance suite diffs golden against newman.
 
 ## Install

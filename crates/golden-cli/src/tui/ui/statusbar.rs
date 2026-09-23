@@ -10,7 +10,7 @@ use crate::tui::app::App;
 
 pub fn draw_status_bar(frame: &mut Frame, app: &App, area: Rect) {
     use crate::tui::app::Pane;
-    // Short, context-aware hints — the essentials for the focused pane. The full
+    // Short, context-aware hints: the essentials for the focused pane. The full
     // keymap lives in `?` help so the bar stays readable on narrow terminals.
     let hints = match app.focus {
         Pane::Tree => {
@@ -24,7 +24,7 @@ pub fn draw_status_bar(frame: &mut Frame, app: &App, area: Rect) {
     let (left, left_style) = if app.sending {
         // A send is in flight: advertise the abort key so the UI is never wedged.
         let msg = if app.status.is_empty() {
-            " sending… · Esc cancel ".to_string()
+            " sending... · Esc cancel ".to_string()
         } else {
             format!(" {} · Esc cancel ", app.status)
         };
@@ -32,8 +32,7 @@ pub fn draw_status_bar(frame: &mut Frame, app: &App, area: Rect) {
     } else if app.show_welcome && app.mode == crate::tui::app::Mode::Normal && app.status.is_empty()
     {
         (
-            " 👋 Welcome — ↑↓ pick a request · Enter to send · ? for help · ^C to quit "
-                .to_string(),
+            " Welcome! ↑↓ pick a request · Enter to send · ? for help · ^C to quit ".to_string(),
             Style::default()
                 .bg(Color::Cyan)
                 .fg(Color::Black)

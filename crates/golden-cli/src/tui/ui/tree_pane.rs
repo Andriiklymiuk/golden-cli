@@ -196,7 +196,7 @@ mod tests {
         let mut terminal = Terminal::new(backend).unwrap();
         let mut app = make_app(J);
         // collapse the 'users' folder (path [0, 0])
-        app.toggle_collapse(); // selected = 0, which is collection — toggle it
+        app.toggle_collapse(); // selected = 0, which is collection; toggle it
                                // select the users folder (row index 1 after rebuild)
         app.selected = 0; // collection header, not expandable check
                           // Let's directly collapse folder path

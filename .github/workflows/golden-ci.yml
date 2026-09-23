@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         # Full cross-OS matrix only on pull requests. On push (including the frequent
-        # version-bump commits) run ubuntu only — macOS/Windows compilation is still
+        # version-bump commits) run ubuntu only. macOS/Windows compilation is still
         # validated by the release build (all 5 targets) on every tag, so the extra
         # two runners per push are redundant.
         os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') || fromJSON('["ubuntu-latest"]') }}
@@ -126,7 +126,7 @@ jobs:
         run: cargo build -p golden-cli --release
 
       # Dogfood the real binary on this repo's own sample collection. This proves
-      # the shipped binary RUNS a real collection end-to-end — not that every
+      # the shipped binary RUNS a real collection end-to-end, not that every
       # external API is up. The sample hits ~10 live public APIs; transient
       # request/assertion failures (a host down, a slow endpoint) are EXPECTED and
       # must not fail CI.
@@ -150,10 +150,10 @@ jobs:
             exit 1
           fi
           if ! grep -q "requests" /tmp/dogfood.out; then
-            echo "::error::golden produced no run summary — it did not execute"
+            echo "::error::golden produced no run summary; it did not execute"
             exit 1
           fi
-          echo "dogfood OK — golden ran the collection (exit $code: 0=all pass, 1=assertion fail, 2=network/exec error)."
+          echo "dogfood OK: golden ran the collection (exit $code: 0=all pass, 1=assertion fail, 2=network/exec error)."
 
   coverage:
     name: coverage + sonar

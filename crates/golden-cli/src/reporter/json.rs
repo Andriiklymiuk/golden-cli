@@ -1,4 +1,4 @@
-//! JSON reporter — the full RunResult serialized pretty for machine consumers.
+//! JSON reporter: the full RunResult serialized pretty for machine consumers.
 
 use std::io::{self, Write};
 
