@@ -144,11 +144,18 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Install cargo-dist
+        if: runner.os != 'Windows'
         run: |
           curl --proto '=https' --tlsv1.2 -LsSf \
             https://github.com/axodotdev/cargo-dist/releases/download/v0.32.0/cargo-dist-installer.sh \
             | sh
         shell: bash
+
+      # The sh installer needs `unzip`, which the Windows runner image no longer ships.
+      - name: Install cargo-dist (Windows)
+        if: runner.os == 'Windows'
+        run: irm https://github.com/axodotdev/cargo-dist/releases/download/v0.32.0/cargo-dist-installer.ps1 | iex
+        shell: pwsh
 
       - name: Build artifacts
         run: |
