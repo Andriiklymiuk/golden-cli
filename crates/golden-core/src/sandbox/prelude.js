@@ -192,7 +192,55 @@
   })();
 
   // ---- pm.sendRequest(reqOrUrl, callback): synchronous bridge --------------
+  // The native bridge takes a string body only: returns [bodyString, contentType|null].
+  function flattenBody(body) {
+    if (body === null || body === undefined || typeof body === "string") return [body, null];
+    if (typeof body !== "object") return [String(body), null];
+    if (body.mode === "urlencoded") {
+      var pairs = [];
+      var list = body.urlencoded || [];
+      for (var i = 0; i < list.length; i++) {
+        var p = list[i];
+        if (!p || p.disabled || !p.key) continue;
+        pairs.push(encodeURIComponent(p.key) + "=" + encodeURIComponent(p.value == null ? "" : p.value));
+      }
+      return [pairs.join("&"), "application/x-www-form-urlencoded"];
+    }
+    var raw = body.raw;
+    if (raw === null || raw === undefined) return [undefined, null];
+    return [typeof raw === "string" ? raw : JSON.stringify(raw), null];
+  }
+
+  function hasHeader(headers, name) {
+    if (!headers) return false;
+    var want = name.toLowerCase();
+    if (Array.isArray(headers)) {
+      for (var i = 0; i < headers.length; i++) {
+        if (headers[i] && String(headers[i].key).toLowerCase() === want) return true;
+      }
+      return false;
+    }
+    for (var k in headers) {
+      if (k.toLowerCase() === want) return true;
+    }
+    return false;
+  }
+
   pm.sendRequest = function (spec, cb) {
+    if (spec && typeof spec === "object" && spec.body && typeof spec.body === "object") {
+      var flat = flattenBody(spec.body);
+      var headers = spec.header || spec.headers;
+      if (flat[1] && !hasHeader(headers, "content-type")) {
+        if (Array.isArray(headers)) {
+          headers = headers.concat([{ key: "Content-Type", value: flat[1] }]);
+        } else {
+          var merged = { "Content-Type": flat[1] };
+          for (var hk in headers || {}) merged[hk] = headers[hk];
+          headers = merged;
+        }
+      }
+      spec = { url: spec.url, method: spec.method, header: headers, body: flat[0] };
+    }
     // __pm_send returns a JSON string: { code, text, ... } or { __error }
     var raw = JSON.parse(__pm_send(spec));
     if (raw && raw.__error) {

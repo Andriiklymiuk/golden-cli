@@ -8,7 +8,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use golden_core::download::{resolve_target, OverwritePolicy};
 use golden_core::env::{parse_env, resolve, VarScopes};
-use golden_core::http::{download_to_file, send as core_send, HttpConfig};
+use golden_core::http::{download_to_file, HttpConfig};
 use golden_core::model::{Collection, Item, Request};
 use golden_core::subst::substitute;
 use golden_core::viewers::{extract_set_cookies, is_html, write_html_temp};
@@ -252,9 +252,17 @@ pub fn execute(args: &SendArgs, collections_override: &[String]) -> i32 {
 
     let stdout = io::stdout();
     let mut out = stdout.lock();
-    match core_send(request, scopes.as_map(), &cfg) {
+    let outcome = golden_core::runner::run_single(&loaded.collection, &found.path, &scopes, &cfg);
+    let sent = match outcome.response {
+        Some(resp) => Ok(resp),
+        None => Err(outcome
+            .result
+            .error
+            .unwrap_or_else(|| "request failed".to_string())),
+    };
+    match sent {
         Ok(resp) => {
-            let url = substitute(request.url.raw(), scopes.as_map());
+            let url = outcome.result.url.clone();
             // Record into request history (no-op when recording is disabled).
             // Unmasked so entries stay replayable (replay resends stored headers).
             // Use the cwd workspace so `golden history list/replay` (which key off

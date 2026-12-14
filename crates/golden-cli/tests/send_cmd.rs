@@ -315,6 +315,43 @@ fn send_substitutes_variables_from_collection() {
 }
 
 #[test]
+fn send_runs_collection_prerequest_script() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(POST).path("/token").body(r#"{"a":1}"#);
+        then.status(200).body(r#"{"access_token":"tok123"}"#);
+    });
+    server.mock(|when, then| {
+        when.method(GET)
+            .path("/me")
+            .header("authorization", "Bearer tok123");
+        then.status(200).body("me");
+    });
+    let ws = tempdir().unwrap();
+    let coll = format!(
+        r#"{{"info":{{"name":"Auth"}},
+            "variable":[{{"key":"base","value":"{}"}}],
+            "event":[{{"listen":"prerequest","script":{{"exec":[
+              "pm.sendRequest({{ url: pm.variables.get('base') + '/token', method: 'POST', body: {{ mode: 'raw', raw: JSON.stringify({{ a: 1 }}) }} }}, function (err, res) {{ pm.environment.set('token', res.json().access_token); }});"
+            ]}}}}],
+            "item":[{{"name":"me","request":{{"method":"GET",
+              "header":[{{"key":"Authorization","value":"Bearer {{{{token}}}}"}}],
+              "url":"{{{{base}}}}/me"}}}}]
+        }}"#,
+        server.base_url()
+    );
+    write(ws.path(), "collections/auth.json", &coll);
+
+    Command::cargo_bin("golden")
+        .unwrap()
+        .current_dir(ws.path())
+        .args(["send", "Auth", "me"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("200"));
+}
+
+#[test]
 fn send_accepts_direct_file_path_outside_collection_roots() {
     let server = MockServer::start();
     server.mock(|when, then| {

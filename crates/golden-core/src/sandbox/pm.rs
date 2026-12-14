@@ -911,6 +911,55 @@ mod tests {
     }
 
     #[test]
+    fn pm_send_request_accepts_postman_body_objects() {
+        use httpmock::prelude::*;
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(POST)
+                .path("/raw")
+                .header("content-type", "application/json")
+                .body(r#"{"a":1}"#);
+            then.status(200).body(r#"{"ok":true}"#);
+        });
+        server.mock(|when, then| {
+            when.method(POST)
+                .path("/form")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body("grant_type=client_credentials&scope=a%20b");
+            then.status(200).body(r#"{"ok":true}"#);
+        });
+        let base = server.base_url();
+        let script = format!(
+            r#"pm.sendRequest(
+                 {{ url: "{base}/raw", method: "POST",
+                    header: {{ "Content-Type": "application/json" }},
+                    body: {{ mode: "raw", raw: JSON.stringify({{ a: 1 }}) }} }},
+                 function (err, res) {{
+                   pm.test("raw body reached server", function () {{ pm.expect(res.code).to.equal(200); }});
+                 }});
+               pm.sendRequest(
+                 {{ url: "{base}/form", method: "POST",
+                    body: {{ mode: "urlencoded", urlencoded: [
+                      {{ key: "grant_type", value: "client_credentials" }},
+                      {{ key: "scope", value: "a b" }},
+                      {{ key: "off", value: "x", disabled: true }}
+                    ] }} }},
+                 function (err, res) {{
+                   pm.test("urlencoded body reached server", function () {{ pm.expect(res.code).to.equal(200); }});
+                 }});"#,
+            base = base
+        );
+        let out = run(&script, None);
+        assert!(out.error.is_none(), "{:?}", out.error);
+        assert_eq!(out.assertions.len(), 2);
+        assert!(
+            out.assertions.iter().all(|a| a.passed),
+            "{:?}",
+            out.assertions
+        );
+    }
+
+    #[test]
     fn pm_send_request_forwards_array_headers() {
         use httpmock::prelude::*;
         let server = MockServer::start();
