@@ -129,9 +129,16 @@ pub fn detect_method(
     InstallMethod::Unknown
 }
 
-/// True when `current` differs from `latest` (both compared without a leading `v`).
+/// True when `latest` is a newer version than `current`. A "latest" release that
+/// is older (releases can finish out of order) is never an upgrade.
 pub fn is_outdated(current: &str, latest: &str) -> bool {
-    current.trim_start_matches('v') != latest.trim_start_matches('v')
+    fn parts(v: &str) -> Vec<u64> {
+        v.trim_start_matches('v')
+            .split(['.', '-', '+'])
+            .map_while(|p| p.parse().ok())
+            .collect()
+    }
+    parts(latest) > parts(current)
 }
 
 fn paths_equal(a: &Path, b: &Path) -> bool {
@@ -259,5 +266,7 @@ mod tests {
         assert!(!is_outdated("2.0.8", "v2.0.8"));
         assert!(!is_outdated("v2.0.8", "2.0.8"));
         assert!(is_outdated("2.0.8", "v2.1.0"));
+        assert!(!is_outdated("2.1.4", "v2.1.3"));
+        assert!(is_outdated("2.1.9", "2.1.10"));
     }
 }
