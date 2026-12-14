@@ -1621,6 +1621,7 @@ impl App {
     pub fn history_replay_collection(&self) -> Option<golden_core::model::Collection> {
         let e = self.selected_history_entry()?;
         let request = golden_core::model::Request {
+            auth: None,
             method: e.method.clone(),
             url: golden_core::model::Url::Raw(e.url.clone()),
             header: e
@@ -1637,6 +1638,7 @@ impl App {
                 mode: "raw".into(),
                 raw: Some(serde_json::Value::String(raw)),
                 graphql: None,
+                urlencoded: Vec::new(),
                 formdata: vec![],
             }),
         };

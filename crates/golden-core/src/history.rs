@@ -407,6 +407,7 @@ mod tests {
         vars.insert("base".to_string(), "https://api.test".to_string());
         vars.insert("tok".to_string(), "abc123".to_string());
         let req = Request {
+            auth: None,
             method: "POST".into(),
             url: Url::Raw("{{base}}/login".into()),
             header: vec![
@@ -427,6 +428,7 @@ mod tests {
                 mode: "raw".into(),
                 raw: Some(serde_json::Value::String("{\"t\":\"{{tok}}\"}".into())),
                 graphql: None,
+                urlencoded: Vec::new(),
                 formdata: vec![],
             }),
         };

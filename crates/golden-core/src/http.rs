@@ -55,6 +55,9 @@ pub fn send(
     }
 
     if let Some(b) = &req.body {
+        if b.mode == "urlencoded" && !has_content_type(req, vars) {
+            rb = rb.header("Content-Type", "application/x-www-form-urlencoded");
+        }
         if b.mode == "formdata" {
             let plan = crate::multipart::plan_form(b, vars)?;
             let form = crate::multipart::build_reqwest_form(&plan)?;
@@ -99,6 +102,20 @@ fn build_body(b: &Body, vars: &HashMap<String, String>) -> Option<String> {
             };
             Some(serde_json::json!({ "query": query, "variables": variables }).to_string())
         }
+        "urlencoded" => Some(
+            b.urlencoded
+                .iter()
+                .filter(|f| !f.disabled && !f.key.is_empty())
+                .map(|f| {
+                    format!(
+                        "{}={}",
+                        form_encode(&substitute(&f.key, vars)),
+                        form_encode(&substitute(&f.value, vars))
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("&"),
+        ),
         _ => b.raw.as_ref().map(|r| {
             let text = match r {
                 serde_json::Value::String(s) => s.clone(),
@@ -107,6 +124,26 @@ fn build_body(b: &Body, vars: &HashMap<String, String>) -> Option<String> {
             substitute(&text, vars)
         }),
     }
+}
+
+fn has_content_type(req: &Request, vars: &HashMap<String, String>) -> bool {
+    req.header
+        .iter()
+        .any(|h| !h.disabled && substitute(&h.key, vars).eq_ignore_ascii_case("content-type"))
+}
+
+fn form_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'*' => {
+                out.push(b as char)
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 /// Result of a file download.
@@ -215,6 +252,7 @@ mod tests {
 
     fn req(method: &str, url: &str) -> Request {
         Request {
+            auth: None,
             method: method.into(),
             url: Url::Raw(url.into()),
             header: vec![],
@@ -330,6 +368,7 @@ mod tests {
             mode: "formdata".into(),
             raw: None,
             graphql: None,
+            urlencoded: Vec::new(),
             formdata: vec![
                 FormField {
                     key: "name".into(),

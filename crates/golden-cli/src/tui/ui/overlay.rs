@@ -557,6 +557,7 @@ mod tests {
 
     fn rr_ok(name: &str) -> RequestResult {
         RequestResult {
+            logs: Vec::new(),
             name: name.into(),
             method: "GET".into(),
             url: "http://x".into(),

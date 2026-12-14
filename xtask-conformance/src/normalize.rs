@@ -52,6 +52,7 @@ mod tests {
                 iterations: vec![Iteration {
                     index: 1,
                     requests: vec![RequestResult {
+                        logs: Vec::new(),
                         name: "r".into(),
                         method: "GET".into(),
                         url: "u".into(),

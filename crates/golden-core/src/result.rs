@@ -39,6 +39,21 @@ pub struct RequestResult {
     pub time_ms: u128,
     pub assertions: Vec<Assertion>,
     pub error: Option<String>,
+    /// `console.*` lines the request's scripts printed, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub logs: Vec<String>,
+}
+
+impl RequestResult {
+    /// A request failed when it could not be sent, a script broke, or it came
+    /// back >= 400 with no test to say that status was expected.
+    pub fn request_failed(&self) -> bool {
+        self.error.is_some()
+            || match self.status {
+                None => true,
+                Some(status) => status >= 400 && self.assertions.is_empty(),
+            }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

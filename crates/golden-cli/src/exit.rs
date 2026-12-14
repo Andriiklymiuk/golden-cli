@@ -2,6 +2,8 @@
 //! 0 = all requests sent + all assertions passed.
 //! 1 = one or more assertion failures.
 //! 2 = execution error (network/parse/script) when not an assertion failure.
+//!     An HTTP status >= 400 counts only when the request has no tests: with
+//!     tests, the assertions decide (a 404 a test expects is a pass).
 
 use golden_core::result::RunResult;
 

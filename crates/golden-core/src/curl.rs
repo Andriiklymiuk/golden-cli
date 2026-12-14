@@ -120,6 +120,7 @@ mod tests {
 
     fn req() -> Request {
         Request {
+            auth: None,
             method: "POST".into(),
             url: Url::Raw("https://api.test/login".into()),
             header: vec![Header {
@@ -132,6 +133,7 @@ mod tests {
                 mode: "raw".into(),
                 raw: Some(serde_json::Value::String(r#"{"u":"x"}"#.into())),
                 graphql: None,
+                urlencoded: Vec::new(),
                 formdata: vec![],
             }),
         }

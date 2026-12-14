@@ -55,6 +55,7 @@ mod tests {
 
     fn sample_request() -> RequestResult {
         RequestResult {
+            logs: Vec::new(),
             name: "login".into(),
             method: "POST".into(),
             url: "https://api.test/login".into(),

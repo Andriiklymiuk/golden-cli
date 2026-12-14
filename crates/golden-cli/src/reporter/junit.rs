@@ -152,6 +152,7 @@ mod tests {
                     index: 1,
                     requests: vec![
                         RequestResult {
+                            logs: Vec::new(),
                             name: "login".into(),
                             method: "POST".into(),
                             url: "https://api.test/login".into(),
@@ -165,6 +166,7 @@ mod tests {
                             error: None,
                         },
                         RequestResult {
+                            logs: Vec::new(),
                             name: "me".into(),
                             method: "GET".into(),
                             url: "https://api.test/me".into(),

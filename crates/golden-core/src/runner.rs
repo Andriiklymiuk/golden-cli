@@ -25,6 +25,7 @@ struct RunUnit<'a> {
     pre: Vec<String>,
     post: Vec<String>,
     path: Vec<usize>,
+    auth: Option<&'a serde_json::Value>,
 }
 
 /// Read a collection-level script. Postman stores the top-level `event` array in
@@ -46,6 +47,7 @@ fn collect_units<'a>(
     folder_pre: &[String],
     folder_test: &[String],
     prefix: &[usize],
+    inherited_auth: Option<&'a serde_json::Value>,
     out: &mut Vec<RunUnit<'a>>,
 ) {
     for (idx, item) in items.iter().enumerate() {
@@ -60,7 +62,8 @@ fn collect_units<'a>(
             if let Some(s) = script_for(item, "test") {
                 ft.push(s);
             }
-            collect_units(children, &fp, &ft, &path, out);
+            let auth = crate::auth::resolve(item.extra.get("auth"), inherited_auth);
+            collect_units(children, &fp, &ft, &path, auth, out);
         } else if let Some(request) = &item.request {
             let mut pre = folder_pre.to_vec();
             if let Some(s) = script_for(item, "prerequest") {
@@ -77,6 +80,7 @@ fn collect_units<'a>(
                 pre,
                 post,
                 path,
+                auth: crate::auth::resolve(request.auth.as_ref(), inherited_auth),
             });
         }
     }
@@ -235,7 +239,14 @@ fn run_inner(
     let coll_pre = collection_script(coll, "prerequest");
     let coll_test = collection_script(coll, "test");
     let mut units: Vec<RunUnit> = Vec::new();
-    collect_units(&coll.item, &[], &[], &[], &mut units);
+    collect_units(
+        &coll.item,
+        &[],
+        &[],
+        &[],
+        crate::auth::resolve(coll.extra.get("auth"), None),
+        &mut units,
+    );
 
     // Data rows drive the iteration count when present (Postman behaviour).
     let iters = if data.is_empty() {
@@ -281,10 +292,11 @@ fn run_inner(
             if let Some(s) = &coll_test {
                 post.push(s.clone());
             }
-            let (rr, next, _resp) = run_one(
+            let (rr, next, _resp, _sent) = run_one(
                 &engine,
                 unit.item,
                 unit.request,
+                unit.auth,
                 &pre,
                 &post,
                 i,
@@ -297,7 +309,7 @@ fn run_inner(
             if let Some(cb) = on_request.as_deref_mut() {
                 cb(&rr, iter.index, totals.requests);
             }
-            if rr.error.is_some() || rr.status.map(|s| s >= 400).unwrap_or(true) {
+            if rr.request_failed() {
                 totals.failed_requests += 1;
             }
             totals.assertions += rr.assertions.len();
@@ -354,6 +366,27 @@ fn run_inner(
 pub struct SingleOutcome {
     pub response: Option<crate::http::HttpResponse>,
     pub result: RequestResult,
+    /// Headers as sent: after the scripts ran and the auth block was applied.
+    pub sent_headers: Vec<(String, String)>,
+}
+
+/// The request at `target_path` with its inherited auth applied (no scripts run).
+pub fn authed_request(
+    coll: &Collection,
+    target_path: &[usize],
+    vars: &HashMap<String, String>,
+) -> Option<Request> {
+    let mut units: Vec<RunUnit> = Vec::new();
+    collect_units(
+        &coll.item,
+        &[],
+        &[],
+        &[],
+        crate::auth::resolve(coll.extra.get("auth"), None),
+        &mut units,
+    );
+    let unit = units.iter().find(|u| u.path == target_path)?;
+    Some(crate::auth::apply(unit.request, unit.auth, vars))
 }
 
 /// Run exactly one leaf request, located by its index `target_path` within the
@@ -369,12 +402,20 @@ pub fn run_single(
     let coll_pre = collection_script(coll, "prerequest");
     let coll_test = collection_script(coll, "test");
     let mut units: Vec<RunUnit> = Vec::new();
-    collect_units(&coll.item, &[], &[], &[], &mut units);
+    collect_units(
+        &coll.item,
+        &[],
+        &[],
+        &[],
+        crate::auth::resolve(coll.extra.get("auth"), None),
+        &mut units,
+    );
 
     let Some(unit) = units.iter().find(|u| u.path == target_path) else {
         return SingleOutcome {
             response: None,
             result: RequestResult {
+                logs: Vec::new(),
                 name: String::new(),
                 method: String::new(),
                 url: String::new(),
@@ -383,6 +424,7 @@ pub fn run_single(
                 assertions: Vec::new(),
                 error: Some("request not found".into()),
             },
+            sent_headers: Vec::new(),
         };
     };
 
@@ -398,10 +440,11 @@ pub fn run_single(
     }
 
     let empty_row = HashMap::new();
-    let (result, _next, response) = run_one(
+    let (result, _next, response, sent_headers) = run_one(
         &engine,
         unit.item,
         unit.request,
+        unit.auth,
         &pre,
         &post,
         0,
@@ -410,14 +453,19 @@ pub fn run_single(
         &mut live,
         cfg,
     );
-    SingleOutcome { response, result }
+    SingleOutcome {
+        response,
+        result,
+        sent_headers,
+    }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn run_one(
     engine: &RquickJsEngine,
     item: &Item,
     request: &Request,
+    auth: Option<&serde_json::Value>,
     pre: &[String],
     post: &[String],
     iteration: u32,
@@ -429,11 +477,13 @@ fn run_one(
     RequestResult,
     Option<Option<String>>,
     Option<crate::http::HttpResponse>,
+    Vec<(String, String)>,
 ) {
     let name = item.name.clone();
     let mut next_request = None;
 
     let mut pre_assertions = Vec::new();
+    let mut logs: Vec<String> = Vec::new();
     for src in pre {
         let mut view = RequestView::from_request(request, live);
         view.name = name.clone();
@@ -442,12 +492,14 @@ fn run_one(
         view.data = data_row.clone();
         let outcome = engine.run_script(src, live, &view, None, cfg);
         apply_mutations(live, &outcome.mutations);
+        logs.extend(outcome.logs.iter().cloned());
         pre_assertions.extend(outcome.assertions);
         if outcome.next_request.is_some() {
             next_request = outcome.next_request;
         }
         if let Some(err) = &outcome.error {
             let rr = RequestResult {
+                logs: logs.clone(),
                 name,
                 method: request.method.clone(),
                 url: crate::subst::substitute(request.url.raw(), live),
@@ -456,15 +508,29 @@ fn run_one(
                 assertions: pre_assertions,
                 error: Some(format!("pre-request script error: {err}")),
             };
-            return (rr, next_request, None);
+            return (rr, next_request, None, Vec::new());
         }
     }
 
+    let authed = crate::auth::apply(request, auth, live);
+    let request = &authed;
     let url = crate::subst::substitute(request.url.raw(), live);
+    let sent_headers: Vec<(String, String)> = request
+        .header
+        .iter()
+        .filter(|h| !h.disabled)
+        .map(|h| {
+            (
+                crate::subst::substitute(&h.key, live),
+                crate::subst::substitute(&h.value, live),
+            )
+        })
+        .collect();
     let resp = match send(request, live, cfg) {
         Ok(r) => r,
         Err(e) => {
             let rr = RequestResult {
+                logs: logs.clone(),
                 name,
                 method: request.method.clone(),
                 url,
@@ -473,7 +539,7 @@ fn run_one(
                 assertions: Vec::new(),
                 error: Some(e),
             };
-            return (rr, next_request, None);
+            return (rr, next_request, None, sent_headers);
         }
     };
 
@@ -494,6 +560,7 @@ fn run_one(
         };
         let outcome = engine.run_script(src, live, &view, Some(&response), cfg);
         apply_mutations(live, &outcome.mutations);
+        logs.extend(outcome.logs.iter().cloned());
         assertions.extend(outcome.assertions);
         if outcome.next_request.is_some() {
             next_request = outcome.next_request;
@@ -504,6 +571,7 @@ fn run_one(
     }
 
     let rr = RequestResult {
+        logs,
         name,
         method: request.method.clone(),
         url,
@@ -512,7 +580,7 @@ fn run_one(
         assertions,
         error: script_error,
     };
-    (rr, next_request, Some(resp))
+    (rr, next_request, Some(resp), sent_headers)
 }
 
 /// Apply scope mutations to the live variable set (chaining). All scopes fold
@@ -584,6 +652,114 @@ mod tests {
         assert!(!rr.assertions[2].passed);
         assert_eq!(result.totals.assertions, 3);
         assert_eq!(result.totals.failed_assertions, 1);
+    }
+
+    #[test]
+    fn auth_is_inherited_overridden_and_switched_off() {
+        let server = MockServer::start();
+        let bearer = server.mock(|when, then| {
+            when.path("/bearer").header("authorization", "Bearer tok-1");
+            then.status(200);
+        });
+        let basic = server.mock(|when, then| {
+            when.path("/basic")
+                .header("authorization", "Basic dXNlcjpwYXNz");
+            then.status(200);
+        });
+        let open = server.mock(|when, then| {
+            when.path("/open").matches(|req| {
+                !req.headers
+                    .clone()
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+            });
+            then.status(200);
+        });
+        let json = format!(
+            r#"{{
+              "info": {{ "name": "C" }},
+              "variable": [{{ "key": "tok", "value": "tok-1" }}],
+              "auth": {{ "type": "bearer", "bearer": [{{ "key": "token", "value": "{{{{tok}}}}" }}] }},
+              "item": [
+                {{ "name": "inherits", "request": {{ "method": "GET", "url": "{base}/bearer",
+                   "auth": {{ "type": "inherit" }} }} }},
+                {{ "name": "folder",
+                   "auth": {{ "type": "basic", "basic": [
+                     {{ "key": "username", "value": "user" }}, {{ "key": "password", "value": "pass" }}] }},
+                   "item": [
+                     {{ "name": "basic", "request": {{ "method": "GET", "url": "{base}/basic" }} }},
+                     {{ "name": "open", "request": {{ "method": "GET", "url": "{base}/open",
+                        "auth": {{ "type": "noauth" }} }} }}
+                   ] }}
+              ]
+            }}"#,
+            base = server.base_url()
+        );
+        let coll: Collection = serde_json::from_str(&json).unwrap();
+        let mut scopes = VarScopes::default();
+        scopes.set("tok".into(), "tok-1".into());
+        let result = run(&coll, &scopes, 1, &HttpConfig::default());
+        assert_eq!(result.totals.failed_requests, 0, "{result:?}");
+        bearer.assert();
+        basic.assert();
+        open.assert();
+    }
+
+    #[test]
+    fn expected_error_status_with_passing_test_is_not_a_failed_request() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.path("/missing");
+            then.status(404);
+        });
+        let json = format!(
+            r#"{{
+              "info": {{ "name": "C" }},
+              "item": [
+                {{ "name": "tested", "request": {{ "method": "GET", "url": "{base}/missing" }},
+                   "event": [{{ "listen": "test", "script": {{ "exec": [
+                     "pm.test('is 404', function () {{ pm.response.to.have.status(404); }});" ] }} }}] }},
+                {{ "name": "untested", "request": {{ "method": "GET", "url": "{base}/missing" }} }}
+              ]
+            }}"#,
+            base = server.base_url()
+        );
+        let coll: Collection = serde_json::from_str(&json).unwrap();
+        let result = run(&coll, &VarScopes::default(), 1, &HttpConfig::default());
+        assert_eq!(result.totals.failed_assertions, 0);
+        assert_eq!(result.totals.failed_requests, 1);
+        let requests = &result.collections[0].iterations[0].requests;
+        assert!(!requests[0].request_failed());
+        assert!(requests[1].request_failed());
+    }
+
+    #[test]
+    fn sends_urlencoded_body_with_content_type() {
+        let server = MockServer::start();
+        let m = server.mock(|when, then| {
+            when.method(POST)
+                .path("/token")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body("grant_type=client_credentials&scope=a+b%26c");
+            then.status(200);
+        });
+        let json = format!(
+            r#"{{
+              "info": {{ "name": "C" }},
+              "item": [{{ "name": "token", "request": {{ "method": "POST", "url": "{base}/token",
+                "body": {{ "mode": "urlencoded", "urlencoded": [
+                  {{ "key": "grant_type", "value": "client_credentials" }},
+                  {{ "key": "scope", "value": "a b&c" }},
+                  {{ "key": "off", "value": "x", "disabled": true }}
+                ] }} }} }}]
+            }}"#,
+            base = server.base_url()
+        );
+        let coll: Collection = serde_json::from_str(&json).unwrap();
+        let result = run(&coll, &VarScopes::default(), 1, &HttpConfig::default());
+        assert_eq!(result.totals.failed_requests, 0, "{result:?}");
+        m.assert();
     }
 
     #[test]

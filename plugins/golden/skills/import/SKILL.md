@@ -12,7 +12,7 @@ golden import <SOURCE> [--name <NAME>] [--from <KIND>] [--strategy <STRATEGY>]
 ```
 
 - `<SOURCE>`: a `.json`/spec file, a directory, or a curl command string.
-- `--from`: input kind: `auto` (default, detect), `postman`, `raw`, `folder`, `openapi`, `curl`.
+- `--from`: input kind: `auto` (default, detect), `postman`, `raw`, `folder`, `openapi`, `curl`, `thunder` (a Thunder Client `thunder-tests/collections/tc_col_*.json`; tests, base URL, auth and OAuth2 client credentials are converted, a test row golden cannot express becomes a `// golden import:` comment in the script).
 - `--name`: name for the imported collection (defaults to the file/`info.name`).
 - `--strategy`: merge when the destination exists: `skip` (default), `add`, `replace`.
 
@@ -21,6 +21,7 @@ golden import <SOURCE> [--name <NAME>] [--from <KIND>] [--strategy <STRATEGY>]
 ```bash
 golden import postman_collection.json                   # auto-detect
 golden import openapi.yaml --from openapi --name "My API"
+golden import thunder-tests/collections/tc_col_api.json   # Thunder Client, auto-detected
 golden import ./requests/ --from folder                 # a directory of raw requests
 golden import "curl https://api.example.com/v1/ping"    # straight from a curl string
 ```

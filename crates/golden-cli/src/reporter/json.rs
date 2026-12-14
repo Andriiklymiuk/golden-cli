@@ -34,6 +34,7 @@ mod tests {
                 iterations: vec![Iteration {
                     index: 1,
                     requests: vec![RequestResult {
+                        logs: Vec::new(),
                         name: "login".into(),
                         method: "POST".into(),
                         url: "https://api.test/login".into(),

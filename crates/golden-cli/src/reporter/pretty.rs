@@ -7,7 +7,7 @@ use std::io::{self, Write};
 
 use owo_colors::OwoColorize;
 
-use golden_core::result::{Assertion, RequestResult, RunResult};
+use golden_core::result::{Assertion, CollectionResult, RequestResult, RunResult};
 
 use super::Reporter;
 use crate::cli::ReporterKind;
@@ -21,42 +21,59 @@ impl Reporter for PrettyReporter {
 
     fn report(&self, result: &RunResult, out: &mut dyn Write, color: bool) -> io::Result<()> {
         for collection in &result.collections {
-            writeln!(out, "{}", paint_bold(&collection.name, color))?;
+            write_collection_header(out, &collection.name, color)?;
             let multi = collection.iterations.len() > 1;
             for iteration in &collection.iterations {
                 if multi {
-                    writeln!(out, "  iteration {}", iteration.index)?;
+                    write_iteration_header(out, iteration.index)?;
                 }
                 for req in &iteration.requests {
                     write_request(out, req, color, multi)?;
                 }
             }
-            if !collection.stats.is_empty() {
-                writeln!(out, "  stats:")?;
-                for s in &collection.stats {
-                    writeln!(
-                        out,
-                        "    {} - avg {:.2}ms min {}ms max {}ms",
-                        s.name, s.avg_ms, s.min_ms, s.max_ms
-                    )?;
-                }
-            }
-            writeln!(out)?;
+            write_collection_footer(out, collection)?;
         }
         write_summary(out, result, color)
     }
 }
 
-fn write_request(
+pub(crate) fn write_collection_header(
+    out: &mut dyn Write,
+    name: &str,
+    color: bool,
+) -> io::Result<()> {
+    writeln!(out, "{}", paint_bold(name, color))
+}
+
+pub(crate) fn write_iteration_header(out: &mut dyn Write, index: u32) -> io::Result<()> {
+    writeln!(out, "  iteration {index}")
+}
+
+pub(crate) fn write_collection_footer(
+    out: &mut dyn Write,
+    collection: &CollectionResult,
+) -> io::Result<()> {
+    if !collection.stats.is_empty() {
+        writeln!(out, "  stats:")?;
+        for s in &collection.stats {
+            writeln!(
+                out,
+                "    {} - avg {:.2}ms min {}ms max {}ms",
+                s.name, s.avg_ms, s.min_ms, s.max_ms
+            )?;
+        }
+    }
+    writeln!(out)
+}
+
+pub(crate) fn write_request(
     out: &mut dyn Write,
     req: &RequestResult,
     color: bool,
     nested: bool,
 ) -> io::Result<()> {
     let indent = if nested { "    " } else { "  " };
-    let req_ok = req.error.is_none()
-        && req.status.map(|s| s < 400).unwrap_or(false)
-        && req.assertions.iter().all(|a| a.passed);
+    let req_ok = !req.request_failed() && req.assertions.iter().all(|a| a.passed);
     let marker = if req_ok {
         paint_green("\u{2713}", color)
     } else {
@@ -73,6 +90,13 @@ fn write_request(
     )?;
     if let Some(err) = &req.error {
         writeln!(out, "{indent}    {}", paint_red(err, color))?;
+    }
+    for line in &req.logs {
+        writeln!(
+            out,
+            "{indent}    {}",
+            paint_dim(&format!("| {line}"), color)
+        )?;
     }
     for a in &req.assertions {
         write_assertion(out, a, color, indent)?;
@@ -107,7 +131,11 @@ fn write_assertion(
     Ok(())
 }
 
-fn write_summary(out: &mut dyn Write, result: &RunResult, color: bool) -> io::Result<()> {
+pub(crate) fn write_summary(
+    out: &mut dyn Write,
+    result: &RunResult,
+    color: bool,
+) -> io::Result<()> {
     let t = &result.totals;
     let line = format!(
         "{} requests, {} failed | {} assertions, {} failed | {}ms",
@@ -123,6 +151,14 @@ fn write_summary(out: &mut dyn Write, result: &RunResult, color: bool) -> io::Re
 fn paint_bold(s: &str, color: bool) -> String {
     if color {
         s.bold().to_string()
+    } else {
+        s.to_string()
+    }
+}
+
+fn paint_dim(s: &str, color: bool) -> String {
+    if color {
+        s.dimmed().to_string()
     } else {
         s.to_string()
     }
@@ -159,6 +195,7 @@ mod tests {
                     index: 1,
                     requests: vec![
                         RequestResult {
+                            logs: Vec::new(),
                             name: "login".into(),
                             method: "POST".into(),
                             url: "https://api.test/login".into(),
@@ -172,6 +209,7 @@ mod tests {
                             error: None,
                         },
                         RequestResult {
+                            logs: Vec::new(),
                             name: "me".into(),
                             method: "GET".into(),
                             url: "https://api.test/me".into(),

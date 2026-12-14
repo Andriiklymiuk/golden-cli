@@ -388,6 +388,7 @@ fn install_pm(
                 ("GET".to_string(), String::new(), Vec::new(), None)
             };
             let req = Request {
+                auth: None,
                 method,
                 url: Url::Raw(url),
                 header: headers
@@ -403,6 +404,7 @@ fn install_pm(
                     mode: "raw".into(),
                     raw: Some(serde_json::Value::String(raw)),
                     graphql: None,
+                    urlencoded: Vec::new(),
                     formdata: vec![],
                 }),
             };
@@ -550,6 +552,85 @@ mod tests {
             body: r#"{"id":7,"name":"x"}"#.into(),
             time_ms: 12,
         }
+    }
+
+    #[test]
+    fn pm_response_postman_assertions() {
+        let script = r#"
+            pm.test("success", function () { pm.response.to.be.success; });
+            pm.test("not ok", function () { pm.response.to.not.be.ok; });
+            pm.test("not notFound", function () { pm.response.to.not.be.notFound; });
+            pm.test("header", function () { pm.response.to.have.header('Content-Type'); });
+            pm.test("header value", function () { pm.response.to.have.header('content-type', 'application/json'); });
+            pm.test("body", function () { pm.response.to.have.body('{"id":7,"name":"x"}'); });
+            pm.test("jsonBody", function () { pm.response.to.have.jsonBody(); });
+            pm.test("plain ok still truthiness", function () { pm.expect(1).to.be.ok; });
+            pm.test("FAILS ok", function () { pm.response.to.be.ok; });
+            pm.test("FAILS missing header", function () { pm.response.to.have.header('x-nope'); });
+        "#;
+        let out = run(script, Some(&resp()));
+        assert!(out.error.is_none(), "{:?}", out.error);
+        let failed: Vec<&str> = out
+            .assertions
+            .iter()
+            .filter(|a| !a.passed)
+            .map(|a| a.name.as_str())
+            .collect();
+        assert_eq!(
+            failed,
+            vec!["FAILS ok", "FAILS missing header"],
+            "{:?}",
+            out.assertions
+        );
+    }
+
+    #[test]
+    fn json_schema_assertion_validates_and_reports() {
+        let script = r##"
+            var schema = {
+              type: "object",
+              required: ["id", "name"],
+              properties: {
+                id: { type: "integer", minimum: 1 },
+                name: { type: "string", minLength: 1 },
+                tags: { type: "array", items: { $ref: "#/definitions/tag" } }
+              },
+              additionalProperties: false,
+              definitions: { tag: { type: "string", enum: ["a", "b"] } }
+            };
+            pm.test("response matches", function () { pm.response.to.have.jsonSchema(schema); });
+            pm.test("value matches", function () {
+              pm.expect({ id: 2, name: "n", tags: ["a"] }).to.have.jsonSchema(schema);
+            });
+            pm.test("array of objects", function () {
+              pm.expect([{}, {}]).to.have.jsonSchema({ type: "array", items: { type: "object" } });
+            });
+            pm.test("negated", function () { pm.expect("x").to.not.have.jsonSchema({ type: "number" }); });
+            pm.test("FAILS type", function () { pm.expect({ id: "2", name: "n" }).to.have.jsonSchema(schema); });
+            pm.test("FAILS required", function () { pm.expect({ id: 2 }).to.have.jsonSchema(schema); });
+            pm.test("FAILS extra", function () { pm.expect({ id: 2, name: "n", x: 1 }).to.have.jsonSchema(schema); });
+            pm.test("FAILS enum", function () { pm.expect({ id: 2, name: "n", tags: ["z"] }).to.have.jsonSchema(schema); });
+            pm.test("FAILS bad ref", function () { pm.expect(1).to.have.jsonSchema({ $ref: "#/nope" }); });
+        "##;
+        let out = run(script, Some(&resp()));
+        assert!(out.error.is_none(), "{:?}", out.error);
+        for a in &out.assertions {
+            assert_eq!(a.passed, !a.name.starts_with("FAILS"), "{a:?}");
+        }
+        assert_eq!(out.assertions.len(), 9);
+        let extra = out
+            .assertions
+            .iter()
+            .find(|a| a.name == "FAILS extra")
+            .unwrap();
+        assert!(
+            extra
+                .error
+                .as_deref()
+                .unwrap_or("")
+                .contains("should not have property x"),
+            "{extra:?}"
+        );
     }
 
     #[test]

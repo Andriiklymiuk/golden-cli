@@ -66,8 +66,8 @@ pub fn execute(args: &CurlArgs) -> i32 {
         }
     };
 
-    let request = match select_request(&loaded.collection, &args.request, args.index) {
-        Ok(m) => m.request,
+    let found = match select_request(&loaded.collection, &args.request, args.index) {
+        Ok(m) => m,
         Err(e) => {
             eprintln!("golden: {e} in collection '{}'", args.collection);
             return FATAL;
@@ -92,7 +92,13 @@ pub fn execute(args: &CurlArgs) -> i32 {
         mask: args.mask,
     };
 
-    let line = generate(request, scopes.as_map(), &opts);
+    let authed =
+        golden_core::runner::authed_request(&loaded.collection, &found.path, scopes.as_map());
+    let line = generate(
+        authed.as_ref().unwrap_or(found.request),
+        scopes.as_map(),
+        &opts,
+    );
     println!("{line}");
     0
 }

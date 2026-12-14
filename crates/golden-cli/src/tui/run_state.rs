@@ -55,8 +55,7 @@ fn line_for(rr: &RequestResult) -> (String, bool, String) {
     if let Some(err) = &rr.error {
         (rr.name.clone(), false, err.clone())
     } else {
-        let ok =
-            rr.status.map(|s| s < 400).unwrap_or(false) && rr.assertions.iter().all(|a| a.passed);
+        let ok = !rr.request_failed() && rr.assertions.iter().all(|a| a.passed);
         let status = rr
             .status
             .map(|s| s.to_string())
@@ -72,6 +71,7 @@ mod tests {
 
     fn rr(name: &str, status: Option<u16>, pass_assert: bool, err: Option<&str>) -> RequestResult {
         RequestResult {
+            logs: Vec::new(),
             name: name.into(),
             method: "GET".into(),
             url: "http://x".into(),
@@ -115,21 +115,23 @@ mod tests {
     fn lines_mark_ok_vs_failed() {
         let s = RunState {
             running: false,
-            total: 3,
-            done: 3,
+            total: 4,
+            done: 4,
             iterations: 1,
             result: Some(result_with(vec![
                 rr("ok", Some(200), true, None),
-                rr("bad-status", Some(500), true, None),
+                rr("bad-status", Some(500), false, None),
+                rr("expected-404", Some(404), true, None),
                 rr("conn", None, true, Some("Connection refused")),
             ])),
         };
         let lines = s.request_lines();
-        assert_eq!(lines.len(), 3);
+        assert_eq!(lines.len(), 4);
         assert_eq!(lines[0], ("ok".into(), true, "200".into()));
-        assert!(!lines[1].1); // 500 -> not ok
+        assert!(!lines[1].1);
+        assert!(lines[2].1);
         assert_eq!(
-            lines[2],
+            lines[3],
             ("conn".into(), false, "Connection refused".into())
         );
     }

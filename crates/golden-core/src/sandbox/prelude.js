@@ -72,7 +72,248 @@
         actual
       );
     });
+
+    function isResponse(obj) {
+      return obj && typeof obj === 'object' && 'code' in obj && typeof obj.text === 'function';
+    }
+
+    // Postman status-class getters: pm.response.to.be.ok / .success / .notFound ...
+    var classes = {
+      info: function (c) { return c >= 100 && c < 200; },
+      success: function (c) { return c >= 200 && c < 300; },
+      redirection: function (c) { return c >= 300 && c < 400; },
+      clientError: function (c) { return c >= 400 && c < 500; },
+      serverError: function (c) { return c >= 500 && c < 600; },
+      error: function (c) { return c >= 400 && c < 600; },
+      accepted: function (c) { return c === 202; },
+      badRequest: function (c) { return c === 400; },
+      unauthorized: function (c) { return c === 401; },
+      forbidden: function (c) { return c === 403; },
+      notFound: function (c) { return c === 404; },
+      rateLimited: function (c) { return c === 429; }
+    };
+    Object.keys(classes).forEach(function (name) {
+      ch.Assertion.addProperty(name, function () {
+        var code = this._obj && this._obj.code;
+        this.assert(
+          classes[name](code),
+          'expected response to be ' + name + ' but got ' + code,
+          'expected response not to be ' + name + ' but got ' + code
+        );
+      });
+    });
+    // chai's own `ok` is plain truthiness; on a response Postman means "status 200".
+    ch.Assertion.overwriteProperty('ok', function (_super) {
+      return function () {
+        if (!isResponse(this._obj)) return _super.call(this);
+        var code = this._obj.code;
+        this.assert(
+          code === 200,
+          'expected response to have status 200 but got ' + code,
+          'expected response not to have status 200'
+        );
+      };
+    });
+
+    ch.Assertion.addMethod('header', function (name, expected) {
+      var actual = this._obj.headers.get(name);
+      this.assert(
+        actual !== undefined,
+        'expected response to have header ' + name,
+        'expected response not to have header ' + name
+      );
+      if (arguments.length > 1) {
+        this.assert(
+          actual === expected,
+          'expected header ' + name + ' to be #{exp} but got #{act}',
+          'expected header ' + name + ' not to be #{exp}',
+          expected,
+          actual
+        );
+      }
+    });
+
+    ch.Assertion.addMethod('body', function (expected) {
+      var text = this._obj.text();
+      if (arguments.length === 0) {
+        this.assert(text.length > 0, 'expected response to have a body', 'expected response not to have a body');
+      } else if (expected instanceof RegExp) {
+        this.assert(expected.test(text), 'expected response body to match ' + expected, 'expected response body not to match ' + expected);
+      } else {
+        this.assert(text === expected, 'expected response body to be #{exp} but got #{act}', 'expected response body not to be #{exp}', expected, text);
+      }
+    });
+
+    ch.Assertion.addMethod('jsonBody', function () {
+      var parsed = true;
+      try { JSON.parse(this._obj.text()); } catch (e) { parsed = false; }
+      this.assert(parsed, 'expected response body to be valid JSON', 'expected response body not to be valid JSON');
+    });
+
+    ch.Assertion.addMethod('jsonSchema', function (schema) {
+      var data = isResponse(this._obj) ? JSON.parse(this._obj.text()) : this._obj;
+      var errors = validateSchema(schema, data, '$', schema);
+      this.assert(
+        errors.length === 0,
+        'expected data to satisfy schema but found: ' + errors.slice(0, 5).join('; '),
+        'expected data not to satisfy schema'
+      );
+    });
   });
+
+  // ---- JSON Schema (the draft-07 subset real collections use) ---------------
+  // Unknown keywords are ignored, as the spec says; a $ref that cannot be
+  // resolved is an error so a schema never passes by accident.
+  function typeOf(v) {
+    if (v === null) return 'null';
+    if (Array.isArray(v)) return 'array';
+    if (typeof v === 'number') return (isFinite(v) && Math.floor(v) === v) ? 'integer' : 'number';
+    return typeof v;
+  }
+
+  function matchesType(v, t) {
+    var actual = typeOf(v);
+    return actual === t || (t === 'number' && actual === 'integer');
+  }
+
+  function deepEqual(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+
+  function resolveRef(ref, root) {
+    if (typeof ref !== 'string' || ref.charAt(0) !== '#') return undefined;
+    var node = root;
+    var parts = ref.slice(1).split('/');
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i] === '') continue;
+      var key = parts[i].replace(/~1/g, '/').replace(/~0/g, '~');
+      if (node === null || typeof node !== 'object' || !(key in node)) return undefined;
+      node = node[key];
+    }
+    return node;
+  }
+
+  function validateSchema(schema, data, path, root) {
+    var errors = [];
+    if (schema === true || schema === undefined || schema === null) return errors;
+    if (schema === false) return [path + ' is not allowed'];
+    if (typeof schema !== 'object') return errors;
+    var i, key;
+
+    if (schema.$ref !== undefined) {
+      var target = resolveRef(schema.$ref, root);
+      if (target === undefined) return [path + ' uses unresolved $ref ' + schema.$ref];
+      return validateSchema(target, data, path, root);
+    }
+
+    if (schema.type !== undefined) {
+      var types = Array.isArray(schema.type) ? schema.type : [schema.type];
+      var ok = false;
+      for (i = 0; i < types.length; i++) if (matchesType(data, types[i])) ok = true;
+      if (!ok) errors.push(path + ' should be ' + types.join('|') + ' but is ' + typeOf(data));
+    }
+    if (schema.enum !== undefined) {
+      var found = false;
+      for (i = 0; i < schema.enum.length; i++) if (deepEqual(schema.enum[i], data)) found = true;
+      if (!found) errors.push(path + ' should be one of ' + JSON.stringify(schema.enum));
+    }
+    if (schema.const !== undefined && !deepEqual(schema.const, data)) {
+      errors.push(path + ' should equal ' + JSON.stringify(schema.const));
+    }
+
+    if (typeof data === 'number') {
+      if (schema.minimum !== undefined && data < schema.minimum) errors.push(path + ' should be >= ' + schema.minimum);
+      if (schema.maximum !== undefined && data > schema.maximum) errors.push(path + ' should be <= ' + schema.maximum);
+      if (typeof schema.exclusiveMinimum === 'number' && data <= schema.exclusiveMinimum) errors.push(path + ' should be > ' + schema.exclusiveMinimum);
+      if (typeof schema.exclusiveMaximum === 'number' && data >= schema.exclusiveMaximum) errors.push(path + ' should be < ' + schema.exclusiveMaximum);
+      if (schema.multipleOf !== undefined && Math.abs(data / schema.multipleOf - Math.round(data / schema.multipleOf)) > 1e-9) {
+        errors.push(path + ' should be a multiple of ' + schema.multipleOf);
+      }
+    }
+
+    if (typeof data === 'string') {
+      if (schema.minLength !== undefined && data.length < schema.minLength) errors.push(path + ' should have at least ' + schema.minLength + ' characters');
+      if (schema.maxLength !== undefined && data.length > schema.maxLength) errors.push(path + ' should have at most ' + schema.maxLength + ' characters');
+      if (schema.pattern !== undefined && !(new RegExp(schema.pattern)).test(data)) errors.push(path + ' should match ' + schema.pattern);
+    }
+
+    if (Array.isArray(data)) {
+      if (schema.minItems !== undefined && data.length < schema.minItems) errors.push(path + ' should have at least ' + schema.minItems + ' items');
+      if (schema.maxItems !== undefined && data.length > schema.maxItems) errors.push(path + ' should have at most ' + schema.maxItems + ' items');
+      if (schema.uniqueItems) {
+        var seen = {};
+        for (i = 0; i < data.length; i++) {
+          var sig = JSON.stringify(data[i]);
+          if (seen[sig]) { errors.push(path + ' should have unique items'); break; }
+          seen[sig] = true;
+        }
+      }
+      if (Array.isArray(schema.items)) {
+        for (i = 0; i < data.length; i++) {
+          var sub = i < schema.items.length ? schema.items[i] : schema.additionalItems;
+          errors = errors.concat(validateSchema(sub, data[i], path + '[' + i + ']', root));
+        }
+      } else if (schema.items !== undefined) {
+        for (i = 0; i < data.length; i++) {
+          errors = errors.concat(validateSchema(schema.items, data[i], path + '[' + i + ']', root));
+        }
+      }
+      if (schema.contains !== undefined) {
+        var any = false;
+        for (i = 0; i < data.length; i++) if (validateSchema(schema.contains, data[i], path, root).length === 0) any = true;
+        if (!any) errors.push(path + ' should contain a matching item');
+      }
+    }
+
+    if (typeOf(data) === 'object') {
+      var keys = Object.keys(data);
+      var props = schema.properties || {};
+      var patterns = schema.patternProperties || {};
+      if (Array.isArray(schema.required)) {
+        for (i = 0; i < schema.required.length; i++) {
+          if (!(schema.required[i] in data)) errors.push(path + ' should have property ' + schema.required[i]);
+        }
+      }
+      if (schema.minProperties !== undefined && keys.length < schema.minProperties) errors.push(path + ' should have at least ' + schema.minProperties + ' properties');
+      if (schema.maxProperties !== undefined && keys.length > schema.maxProperties) errors.push(path + ' should have at most ' + schema.maxProperties + ' properties');
+      for (i = 0; i < keys.length; i++) {
+        key = keys[i];
+        var known = false;
+        if (key in props) {
+          known = true;
+          errors = errors.concat(validateSchema(props[key], data[key], path + '.' + key, root));
+        }
+        for (var pattern in patterns) {
+          if ((new RegExp(pattern)).test(key)) {
+            known = true;
+            errors = errors.concat(validateSchema(patterns[pattern], data[key], path + '.' + key, root));
+          }
+        }
+        if (!known && schema.additionalProperties !== undefined) {
+          if (schema.additionalProperties === false) errors.push(path + ' should not have property ' + key);
+          else errors = errors.concat(validateSchema(schema.additionalProperties, data[key], path + '.' + key, root));
+        }
+      }
+    }
+
+    if (Array.isArray(schema.allOf)) {
+      for (i = 0; i < schema.allOf.length; i++) errors = errors.concat(validateSchema(schema.allOf[i], data, path, root));
+    }
+    if (Array.isArray(schema.anyOf)) {
+      var anyOk = false;
+      for (i = 0; i < schema.anyOf.length; i++) if (validateSchema(schema.anyOf[i], data, path, root).length === 0) anyOk = true;
+      if (!anyOk) errors.push(path + ' should match at least one schema in anyOf');
+    }
+    if (Array.isArray(schema.oneOf)) {
+      var count = 0;
+      for (i = 0; i < schema.oneOf.length; i++) if (validateSchema(schema.oneOf[i], data, path, root).length === 0) count++;
+      if (count !== 1) errors.push(path + ' should match exactly one schema in oneOf, matched ' + count);
+    }
+    if (schema.not !== undefined && validateSchema(schema.not, data, path, root).length === 0) {
+      errors.push(path + ' should not match the schema in not');
+    }
+    return errors;
+  }
 
   // ---- pm.request ----------------------------------------------------------
   (function () {
@@ -142,6 +383,19 @@
       unset: function (k) {
         if (typeof __pm_vars !== "undefined") delete __pm_vars[k];
         __pm_mutate("unset", scopeName, String(k), null);
+      },
+      replaceIn: function (template) {
+        if (typeof template !== "string" || typeof __pm_vars === "undefined") return template;
+        return template.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, function (whole, name) {
+          return __pm_vars[name] !== undefined ? __pm_vars[name] : whole;
+        });
+      },
+      toObject: function () {
+        var out = {};
+        if (typeof __pm_vars !== "undefined") {
+          for (var k in __pm_vars) out[k] = __pm_vars[k];
+        }
+        return out;
       },
     };
   }

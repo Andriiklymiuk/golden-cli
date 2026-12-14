@@ -108,6 +108,12 @@ fn resolve_inputs(source: &str, name: Option<&str>, from: &str) -> Result<Vec<Co
             "folder"
         } else if source.trim_start().starts_with("curl ") {
             "curl"
+        } else if std::fs::read_to_string(path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .is_some_and(|v| golden_core::thunder::is_thunder(&v))
+        {
+            "thunder"
         } else {
             "postman"
         }
@@ -120,6 +126,12 @@ fn resolve_inputs(source: &str, name: Option<&str>, from: &str) -> Result<Vec<Co
             source,
             name.unwrap_or("Imported"),
         )?]),
+        "thunder" => {
+            let raw = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+            Ok(vec![golden_core::thunder::thunder_to_collection(
+                &raw, name,
+            )?])
+        }
         "openapi" => {
             let raw = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
             Ok(vec![openapi_to_collection(&raw)?])

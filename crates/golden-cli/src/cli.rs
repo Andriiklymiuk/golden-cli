@@ -54,7 +54,7 @@ pub enum Command {
         /// Merge strategy when the destination exists: add | replace | skip.
         #[arg(short = 's', long, default_value = "skip")]
         strategy: String,
-        /// Input kind: auto | postman | raw | folder | openapi | curl.
+        /// Input kind: auto | postman | raw | folder | openapi | curl | thunder.
         #[arg(short = 'f', long = "from", default_value = "auto")]
         from: String,
     },
@@ -66,7 +66,7 @@ pub enum Command {
         shell: clap_complete::Shell,
     },
     /// Upgrade golden to the latest release (Homebrew / installer-aware).
-    #[command(alias = "update")]
+    #[command(aliases = ["update", "upd"])]
     Upgrade,
     /// Check the workspace + golden setup; report problems and how to fix them.
     Doctor {

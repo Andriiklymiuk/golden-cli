@@ -1052,6 +1052,7 @@ mod tests {
 
     fn outcome_ok(status: u16) -> golden_core::runner::SingleOutcome {
         golden_core::runner::SingleOutcome {
+            sent_headers: Vec::new(),
             response: Some(golden_core::http::HttpResponse {
                 status,
                 headers: vec![],
@@ -1059,6 +1060,7 @@ mod tests {
                 time_ms: 5,
             }),
             result: golden_core::result::RequestResult {
+                logs: Vec::new(),
                 name: "a".into(),
                 method: "GET".into(),
                 url: "http://x".into(),
@@ -1072,8 +1074,10 @@ mod tests {
 
     fn outcome_err(msg: &str) -> golden_core::runner::SingleOutcome {
         golden_core::runner::SingleOutcome {
+            sent_headers: Vec::new(),
             response: None,
             result: golden_core::result::RequestResult {
+                logs: Vec::new(),
                 name: "a".into(),
                 method: "GET".into(),
                 url: "http://x".into(),

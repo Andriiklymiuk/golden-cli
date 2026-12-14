@@ -246,6 +246,7 @@ pub fn set_raw_body(items: &mut [Item], path: &[usize], raw: &str) -> Result<(),
         mode: "raw".to_string(),
         raw: Some(serde_json::Value::String(raw.to_string())),
         graphql: None,
+        urlencoded: Vec::new(),
         formdata: vec![],
     });
     Ok(())
@@ -272,6 +273,7 @@ pub fn set_graphql_body(
             query: query.to_string(),
             variables,
         }),
+        urlencoded: Vec::new(),
         formdata: vec![],
     });
     Ok(())
@@ -354,6 +356,7 @@ fn new_request_item(name: &str, method: &str) -> Item {
         description: None,
         item: None,
         request: Some(Request {
+            auth: None,
             method: method.to_string(),
             url: Url::Parsed {
                 raw: "https://example.com".to_string(),

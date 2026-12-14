@@ -10,7 +10,6 @@ use golden_core::download::{resolve_target, OverwritePolicy};
 use golden_core::env::{parse_env, resolve, VarScopes};
 use golden_core::http::{download_to_file, HttpConfig};
 use golden_core::model::{Collection, Item, Request};
-use golden_core::subst::substitute;
 use golden_core::viewers::{extract_set_cookies, is_html, write_html_temp};
 use serde::Serialize;
 
@@ -231,6 +230,9 @@ pub fn execute(args: &SendArgs, collections_override: &[String]) -> i32 {
                 }
             }
         };
+        let authed =
+            golden_core::runner::authed_request(&loaded.collection, &found.path, scopes.as_map());
+        let request = authed.as_ref().unwrap_or(request);
         return match download_to_file(request, scopes.as_map(), &cfg, &target, args.max_size) {
             Ok(info) => {
                 println!(
@@ -446,14 +448,12 @@ fn execute_json(
     );
     let _ = golden_core::history::append(workspace, entry, false);
 
-    let headers = found
-        .request
-        .header
+    let headers = outcome
+        .sent_headers
         .iter()
-        .filter(|h| !h.disabled)
-        .map(|h| KeyValue {
-            key: substitute(&h.key, scopes.as_map()),
-            value: substitute(&h.value, scopes.as_map()),
+        .map(|(key, value)| KeyValue {
+            key: key.clone(),
+            value: value.clone(),
         })
         .collect();
 
@@ -510,10 +510,10 @@ fn execute_json(
     }
 
     // Mirror exit::code_for_result: 1 = assertion failure, 2 = transport/script
-    // error or HTTP >= 400, 0 = clean.
+    // error or an untested HTTP >= 400, 0 = clean.
     if result.assertions.iter().any(|a| !a.passed) {
         1
-    } else if result.error.is_some() || result.status.map(|s| s >= 400).unwrap_or(true) {
+    } else if result.request_failed() {
         2
     } else {
         0
@@ -776,6 +776,7 @@ mod tests {
         assert_eq!(target, out_path);
 
         let req = Request {
+            auth: None,
             method: "GET".into(),
             url: Url::Raw(format!("{}/data", server.base_url())),
             header: vec![],

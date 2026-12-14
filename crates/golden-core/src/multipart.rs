@@ -87,6 +87,7 @@ mod tests {
             mode: "formdata".into(),
             raw: None,
             graphql: None,
+            urlencoded: Vec::new(),
             formdata: vec![
                 FormField {
                     key: "title".into(),

@@ -113,6 +113,7 @@ pub fn curl_to_collection(command: &str, name: &str) -> Result<Collection, Strin
         };
     }
     let request = Request {
+        auth: None,
         method,
         url: crate::model::Url::Raw(url),
         header: headers,
@@ -120,6 +121,7 @@ pub fn curl_to_collection(command: &str, name: &str) -> Result<Collection, Strin
             mode: "raw".into(),
             raw: Some(serde_json::Value::String(raw)),
             graphql: None,
+            urlencoded: Vec::new(),
             formdata: Vec::new(),
         }),
     };
@@ -215,6 +217,7 @@ pub fn openapi_to_collection(spec_json: &str) -> Result<Collection, String> {
                     }
                     let url = format!("{base}{path}");
                     let request = Request {
+                        auth: None,
                         method: m.clone(),
                         url: crate::model::Url::Raw(url),
                         header: Vec::new(),

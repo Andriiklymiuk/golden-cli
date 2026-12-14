@@ -62,6 +62,9 @@ pub struct Request {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<Body>,
     pub url: Url,
+    /// Postman auth block, kept as-is so it round-trips; see `crate::auth`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -110,6 +113,21 @@ pub struct Body {
     /// Multipart form-data fields (Postman body.mode = "formdata").
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub formdata: Vec<FormField>,
+    /// Form fields (Postman body.mode = "urlencoded").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub urlencoded: Vec<UrlencodedField>,
+}
+
+/// An application/x-www-form-urlencoded field.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct UrlencodedField {
+    pub key: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// A multipart/form-data field. `kind` is "text" (use `value`) or "file" (use `src`).

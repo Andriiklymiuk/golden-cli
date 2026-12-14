@@ -106,6 +106,7 @@ fn replay(ws: &std::path::Path, index: usize) -> i32 {
     }
     let e = &entries[index - 1];
     let req = Request {
+        auth: None,
         method: e.method.clone(),
         url: Url::Raw(e.url.clone()),
         header: e
@@ -122,6 +123,7 @@ fn replay(ws: &std::path::Path, index: usize) -> i32 {
             mode: "raw".into(),
             raw: Some(serde_json::Value::String(raw)),
             graphql: None,
+            urlencoded: Vec::new(),
             formdata: vec![],
         }),
     };

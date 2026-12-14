@@ -61,12 +61,12 @@ golden                       # no args → interactive TUI
 | `golden list [PATHS...]`                          | List discovered collections + requests (`--filter`, `-X/--method`).                  |
 | `golden send <COLL> <REQ>`                        | Fire one request, print the response.                                                |
 | `golden curl <COLL> <REQ>`                        | Print the equivalent `curl` (`--mask` redacts secrets).                              |
-| `golden import <SOURCE>`                          | Import Postman / OpenAPI 3.x / Swagger 2.0 / curl / folder.                          |
+| `golden import <SOURCE>`                          | Import Postman / Thunder Client / OpenAPI 3.x / Swagger 2.0 / curl / folder.         |
 | `golden openapi [PATHS...]`                       | Export an OpenAPI 3.0 spec from the collections (`-o`, `--title`, `--server`).       |
 | `golden init`                                     | Create `collections/` and seed the sample.                                           |
 | `golden history <list\|replay N\|on\|off\|clear>` | Persisted request history.                                                           |
 | `golden doctor [--fix]`                           | Health-check the workspace; `--fix` seeds `collections/`.                            |
-| `golden upgrade` (alias `update`)                 | Self-update via your install method (brew / installer).                              |
+| `golden upgrade` (alias `update`, `upd`)          | Self-update via your install method (brew / installer).                              |
 | `golden completion <shell>`                       | **Dynamic** shell completion: tab-completes collection / request / env names.       |
 
 `--collections <PATH>` (repeatable) and `GOLDEN_COLLECTIONS_PATHS` override discovery on any command. `<COLL>` is a collection's `info.name` or a file path.
@@ -83,6 +83,7 @@ golden run collections/ --reporter json --output run.json       # machine-readab
 golden send "My API" "Login" --env .env.local         # fire one request
 golden curl "My API" "Login" --mask                   # safe-to-paste curl
 golden import openapi.yaml --from openapi --name "Billing"      # scaffold from a spec
+golden import thunder-tests/collections/tc_col_api.json        # Thunder Client collection: tests, auth and all
 golden openapi collections/ -o openapi.json --title "My API"    # export an OpenAPI spec
 golden run --collections api/collections --collections web/collections   # many services at once
 source <(COMPLETE=zsh golden)                         # dynamic tab-completion (add to ~/.zshrc)
@@ -98,7 +99,7 @@ source <(COMPLETE=zsh golden)                         # dynamic tab-completion (
     golden run collections/ --reporter junit --output results.xml --timeout 15000
 ```
 
-Exit code is the contract: **`0`** all passed · **`1`** an assertion failed · **`2`** network/exec error or bad path/name · **`>2`** crash. A typo'd name is `2` (fails the build), not a silent pass.
+Exit code is the contract: **`0`** all passed · **`1`** an assertion failed · **`2`** network/exec error or bad path/name · **`>2`** crash. An HTTP status of 400 or more is a failure (`2`) only on a request with no tests; when a request has tests, they decide, so a `404` your test expects is a pass. A typo'd name is `2` (fails the build), not a silent pass.
 
 ## Drive it with an AI agent
 
@@ -169,7 +170,9 @@ Read `.totals.failed_assertions` (or branch on the exit code); drill into `.coll
 
 - **Collections** are Postman v2.1 JSON under `collections/` (also `.golden/`, `.retriever/`), the layout the [Golden Retriever](https://github.com/Andriiklymiuk/golden-retriever) extension reads/writes, so they live in git next to your code.
 - **Environments** are `.env` files (`--env <name|path>`); vars substitute into URLs/headers/bodies (`{{baseUrl}}`, `{{token}}`), plus Postman dynamic vars (`{{$guid}}`, `{{$timestamp}}`, `{{$randomEmail}}`, ...).
-- **Test scripts** run a `pm.*` / chai sandbox (assertions, `pm.environment.set` chaining, `pm.iterationData`, `setNextRequest`, crypto, `atob`/`btoa`); a conformance suite diffs golden against newman.
+- **Test scripts** run a `pm.*` / chai sandbox (assertions, `pm.environment.set` chaining, `pm.sendRequest`, `pm.variables.replaceIn`, `pm.iterationData`, `setNextRequest`, crypto, `atob`/`btoa`); a conformance suite diffs golden against newman. Response helpers: `pm.response.to.have.status(n)`, `.to.be.ok` / `.success` / `.notFound` and the other status classes, `.to.have.header(name[, value])`, `.to.have.body(text|regex)`, `.to.have.jsonBody()` and `.to.have.jsonSchema(schema)` (draft-07 subset, local `$ref`). `console.log` lines show under the request in the pretty report and as `logs` in the JSON one.
+- **Auth** blocks work at collection, folder and request level and inherit down the tree: `bearer`, `basic`, `apikey` (header or query), `oauth2` with a stored `accessToken`, `noauth` to switch it off. A header the request sets itself wins. For a token you have to fetch (OAuth2 client credentials), fetch it once in a collection pre-request script with `pm.sendRequest` and point a `bearer` block at the variable; `golden import` writes that for a Thunder Client collection.
+- **Bodies**: `raw`, `graphql`, `formdata` (files too) and `urlencoded`.
 
 ## Install
 

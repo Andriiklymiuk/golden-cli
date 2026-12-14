@@ -16,7 +16,7 @@ use crate::discovery::{discover, env_paths, expand_paths};
 use crate::exit::{code_for_result, FATAL};
 use crate::filter::{prune_collection, Filter};
 use crate::load::{load, Loaded};
-use crate::reporter::{default_if_empty, json_stream, reporter_for};
+use crate::reporter::{default_if_empty, json_stream, pretty, reporter_for};
 
 /// Execute the run command. Returns the process exit code.
 pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
@@ -80,6 +80,9 @@ pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
     if streaming {
         return execute_stream(args, &files, &filter, &cfg, &data);
     }
+    if kinds == [ReporterKind::Pretty] && args.output.is_none() {
+        return execute_pretty_live(args, &files, &filter, &cfg, &data);
+    }
 
     let mut merged = RunResult::default();
     for file in &files {
@@ -112,6 +115,85 @@ pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
         return FATAL;
     }
 
+    code_for_result(&merged)
+}
+
+/// Pretty report on stdout, written request by request so a long run shows
+/// progress instead of one block at the end.
+fn execute_pretty_live(
+    args: &RunArgs,
+    files: &[PathBuf],
+    filter: &Filter,
+    cfg: &HttpConfig,
+    data: &[HashMap<String, String>],
+) -> i32 {
+    let color = supports_color();
+    let multi = if data.is_empty() {
+        args.iterations > 1
+    } else {
+        data.len() > 1
+    };
+    let mut out = io::stdout();
+    let mut merged = RunResult::default();
+    let mut write_err: Option<io::Error> = None;
+    for file in files {
+        let loaded = match load(file) {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("golden: {e}");
+                return FATAL;
+            }
+        };
+        if let Err(e) =
+            pretty::write_collection_header(&mut out, &loaded.collection.info.name, color)
+        {
+            write_err = Some(e);
+        }
+        let mut last_iteration = 0u32;
+        let mut on_request = |rr: &RequestResult, iteration: u32, _completed: usize| {
+            if write_err.is_some() {
+                return;
+            }
+            let mut step = || -> io::Result<()> {
+                if multi && iteration != last_iteration {
+                    pretty::write_iteration_header(&mut out, iteration)?;
+                }
+                pretty::write_request(&mut out, rr, color, multi)?;
+                out.flush()
+            };
+            if let Err(e) = step() {
+                write_err = Some(e);
+            }
+            last_iteration = iteration;
+        };
+        let single = run_one(
+            loaded,
+            filter,
+            args.iterations,
+            cfg,
+            args.env.as_deref(),
+            data,
+            Some(&mut on_request),
+        );
+        for collection in &single.collections {
+            if let Err(e) = pretty::write_collection_footer(&mut out, collection) {
+                write_err = Some(e);
+            }
+        }
+        let bail_now =
+            args.bail && (single.totals.failed_assertions > 0 || single.totals.failed_requests > 0);
+        accumulate_result(&mut merged, single);
+        if bail_now {
+            break;
+        }
+    }
+    if write_err.is_none() {
+        write_err = pretty::write_summary(&mut out, &merged, color).err();
+    }
+    if let Some(e) = write_err {
+        eprintln!("golden: failed to write report: {e}");
+        return FATAL;
+    }
     code_for_result(&merged)
 }
 
