@@ -37,6 +37,7 @@ golden run collections/ --reporter pretty --reporter junit --output results.xml
 ## Exit codes: DO NOT swallow them
 
 - `0` all passed · `1` an assertion failed · `2` network/exec error OR bad path / no collections found. `>2` = crash.
+- A status of 400 or more is a failure (`2`) only on a request with no tests. With tests, they decide: an expected `404` is a pass.
 - In CI, let a non-zero exit fail the step; that's the gate.
 - Under `bash -eo pipefail`, capture with `code=0; golden run ... || code=$?` so errexit doesn't kill the step on exit 1 before you inspect it.
 

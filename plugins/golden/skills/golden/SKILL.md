@@ -37,6 +37,7 @@ installs with:
 | `golden list [PATHS...]` | List discovered collections + their requests. Supports `--filter` + `-X/--method`. |
 | `golden send <COLLECTION> <REQUEST>` | Fire one request, print the response. → `send` skill |
 | `golden curl <COLLECTION> <REQUEST>` | Print the equivalent curl. → `send` skill |
+| `golden mcp [--read-only]` | Opt-in MCP server on stdio for clients without a shell. → `mcp` skill |
 | `golden import <SOURCE>` | Import Postman/raw/folder/OpenAPI/curl. → `import` skill |
 | `golden openapi [PATHS...]` | Convert collections → an OpenAPI 3.0 spec (`-o file`, `--title`, `--server`). → `openapi` skill |
 | `golden init` | Create `collections/` and seed the sample. |
@@ -71,7 +72,7 @@ Default scan `collections/` (also `.golden/`, `.retriever/`) in cwd. Override: `
 
 - `0`: every assertion passed
 - `1`: an assertion failed
-- `2`: network/exec error, bad path, or collection/request not found
+- `2`: network/exec error, bad path, or collection/request not found. A status of 400 or more counts here only when the request has no tests; with tests, they decide (an expected `404` passes).
 
 `>2` = crash/signal. Treat `0` green; non-zero is the CI gate (a typo'd name/path = exit 2, not a silent pass).
 

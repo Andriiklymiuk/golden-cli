@@ -65,6 +65,12 @@ pub enum Command {
         /// Shell to enable completion for.
         shell: clap_complete::Shell,
     },
+    /// Serve the collections to an AI agent over MCP (stdio). Opt-in: add it to your MCP client config.
+    Mcp {
+        /// Only send GET, HEAD and OPTIONS requests.
+        #[arg(long)]
+        read_only: bool,
+    },
     /// Upgrade golden to the latest release (Homebrew / installer-aware).
     #[command(aliases = ["update", "upd"])]
     Upgrade,

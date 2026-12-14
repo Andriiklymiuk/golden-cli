@@ -41,6 +41,7 @@ pub fn run() -> ExitCode {
         }) => commands::import::execute(source, name.as_deref(), strategy, from),
         Some(Command::Openapi(args)) => commands::openapi::execute(args, &cli.collections),
         Some(Command::Completion { shell }) => commands::completion::execute(*shell),
+        Some(Command::Mcp { read_only }) => commands::mcp::execute(*read_only, &cli.collections),
         Some(Command::Upgrade) => commands::upgrade::execute(),
         Some(Command::Doctor { fix }) => commands::doctor::execute(*fix, &cli.collections),
     };

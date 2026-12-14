@@ -66,6 +66,7 @@ golden                       # no args → interactive TUI
 | `golden init`                                     | Create `collections/` and seed the sample.                                           |
 | `golden history <list\|replay N\|on\|off\|clear>` | Persisted request history.                                                           |
 | `golden doctor [--fix]`                           | Health-check the workspace; `--fix` seeds `collections/`.                            |
+| `golden mcp [--read-only]`                        | Serve the collections to an AI agent over MCP (stdio). Off until you add it to a client. |
 | `golden upgrade` (alias `update`, `upd`)          | Self-update via your install method (brew / installer).                              |
 | `golden completion <shell>`                       | **Dynamic** shell completion: tab-completes collection / request / env names.       |
 
@@ -165,6 +166,21 @@ npx skills add Andriiklymiuk/golden-cli
 Read `.totals.failed_assertions` (or branch on the exit code); drill into `.collections[].iterations[].requests[].assertions[].error` for the exact failure. JUnit and TAP reporters are there too; `--output` is written even when the run fails. (Gotcha: a `--filter` matching nothing runs 0 requests and still exits 0, so check `.totals.requests`.)
 
 </details>
+
+## MCP server (opt-in)
+
+`golden mcp` lets an agent list, run and send your collections without a shell. Nothing starts it by default: add it to the client you want.
+
+```bash
+claude mcp add golden -- golden mcp               # Claude Code
+claude mcp add golden -- golden mcp --read-only   # GET, HEAD, OPTIONS only
+```
+
+```json
+{ "mcpServers": { "golden": { "command": "golden", "args": ["mcp", "--read-only"] } } }
+```
+
+Four tools: `list_collections`, `run_collections`, `send_request`, `request_curl`. Results are built for an agent: a run returns totals and one row per request, with detail only on failures; credential headers are always masked; bodies and results are size-capped; each request and each call has a timeout. `--read-only` keeps a run to safe methods and refuses a write before it is sent.
 
 ## Collections & environments
 
