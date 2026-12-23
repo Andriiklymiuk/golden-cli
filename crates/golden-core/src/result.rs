@@ -49,6 +49,7 @@ pub struct RequestResult {
     pub path: Vec<String>,
     pub line: Option<u32>,
     pub failure: Option<FailureDetail>,
+    pub snapshot: Option<crate::snapshot::SnapshotOutcome>,
 }
 
 /// By hand: `passed` is computed, and the fields reports already had keep their order.
@@ -81,6 +82,9 @@ impl Serialize for RequestResult {
         }
         if let Some(failure) = &self.failure {
             map.serialize_entry("failure", failure)?;
+        }
+        if let Some(snapshot) = self.snapshot {
+            map.serialize_entry("snapshot", snapshot.as_str())?;
         }
         map.end()
     }

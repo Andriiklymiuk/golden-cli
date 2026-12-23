@@ -21,6 +21,7 @@ pub struct HttpConfig {
     pub timeout_ms: Option<u64>,
     pub no_cookies: bool,
     pub session: Option<Session>,
+    pub snapshots: Option<Arc<crate::snapshot::SnapshotStore>>,
 }
 
 impl HttpConfig {

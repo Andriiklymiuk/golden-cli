@@ -69,6 +69,7 @@ impl Step<'_> {
         vars: &HashMap<String, String>,
         sent_headers: &[(String, String)],
         response: Option<&crate::http::HttpResponse>,
+        cfg: &HttpConfig,
     ) -> RequestResult {
         let item = self.unit.item;
         result.path = self.unit.folders.clone();
@@ -84,6 +85,29 @@ impl Step<'_> {
                 .collect::<Vec<_>>()
                 .join("/"),
         };
+        if let (Some(snapshots), Some(response)) = (&cfg.snapshots, response) {
+            // Rows of a data file get different responses, so each row has its own snapshot.
+            let key = if self.iteration > 1 && !self.data_row.is_empty() {
+                format!("{} [row {}]", result.id, self.iteration)
+            } else {
+                result.id.clone()
+            };
+            let content_type = response
+                .headers
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+                .map(|(_, value)| value.as_str());
+            let (assertion, outcome) = snapshots.check(
+                &key,
+                &crate::snapshot::Received {
+                    status: response.status,
+                    content_type,
+                    body: &response.body,
+                },
+            );
+            result.assertions.push(assertion);
+            result.snapshot = Some(outcome);
+        }
         if !result.passed() {
             result.failure = Some(crate::failure::describe(&crate::failure::FailureContext {
                 request,
@@ -586,7 +610,7 @@ fn run_one(
                 error: Some(format!("pre-request script error: {err}")),
                 ..Default::default()
             };
-            let rr = step.finish(rr, current, &live.text, &[], None);
+            let rr = step.finish(rr, current, &live.text, &[], None, cfg);
             return (rr, next_request, None, Vec::new());
         }
         if let Some(patch) = &outcome.request_patch {
@@ -613,7 +637,7 @@ fn run_one(
             error: None,
             ..Default::default()
         };
-        let rr = step.finish(rr, request, &live.text, &[], None);
+        let rr = step.finish(rr, request, &live.text, &[], None, cfg);
         return (rr, next_request, None, Vec::new());
     }
     let sent_headers: Vec<(String, String)> = request
@@ -642,7 +666,7 @@ fn run_one(
                 error: Some(e),
                 ..Default::default()
             };
-            let rr = step.finish(rr, request, &live.text, &sent_headers, None);
+            let rr = step.finish(rr, request, &live.text, &sent_headers, None, cfg);
             return (rr, next_request, None, sent_headers);
         }
     };
@@ -681,7 +705,7 @@ fn run_one(
         error: script_error,
         ..Default::default()
     };
-    let rr = step.finish(rr, request, &live.text, &sent_headers, Some(&resp));
+    let rr = step.finish(rr, request, &live.text, &sent_headers, Some(&resp), cfg);
     (rr, next_request, Some(resp), sent_headers)
 }
 

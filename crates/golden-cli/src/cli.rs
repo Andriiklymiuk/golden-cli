@@ -22,6 +22,7 @@ Examples:
   golden run --filter 'Users/*' --bail    one folder, stop at the first failure
   golden run --failed                     only what failed last time
   golden run --parallel 4                 four collection files at a time
+  golden run --snapshot                   fail when a response differs from the saved one
   golden list --json                      every request with its id, file and line
   golden send \"My API\" \"Login\"            one request, with its response
   golden doctor                           what is missing before a run";
@@ -189,6 +190,22 @@ pub struct RunArgs {
     /// Run only the requests that failed the last time they ran from this folder.
     #[arg(long)]
     pub failed: bool,
+
+    /// Compare each response with its saved snapshot, and save the ones that
+    /// have none yet (never in CI). Snapshots live in `__snapshots__/` next to
+    /// the collection file: commit them. Ids, dates and tokens that change on
+    /// every call are matched by kind.
+    #[arg(long)]
+    pub snapshot: bool,
+
+    /// Save every response as the new snapshot. Use it after an intended change.
+    #[arg(long)]
+    pub update_snapshots: bool,
+
+    /// Field to match by type only when a snapshot is saved: a name at any
+    /// depth (`updatedAt`) or a path (`items.*.stock`). Repeatable.
+    #[arg(long, value_name = "FIELD", value_delimiter = ',')]
+    pub snapshot_ignore: Vec<String>,
 
     /// Run up to N collection files at the same time. Each keeps its own
     /// variables and cookies; reports stay in file order.

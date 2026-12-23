@@ -187,8 +187,8 @@ fn write_assertion(
             paint_red("\u{2717}", color),
             a.name
         )?;
-        if let Some(err) = &a.error {
-            writeln!(out, "{indent}      {}", paint_red(err, color))?;
+        for line in a.error.iter().flat_map(|err| err.lines()) {
+            writeln!(out, "{indent}      {}", paint_red(line, color))?;
         }
     }
     Ok(())

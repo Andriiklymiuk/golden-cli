@@ -15,6 +15,7 @@ pub mod multipart;
 pub mod result;
 pub mod runner;
 pub mod sandbox;
+pub mod snapshot;
 pub mod source;
 pub mod store;
 pub mod subst;

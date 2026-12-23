@@ -12,6 +12,7 @@ use golden_core::env::resolve;
 use golden_core::http::HttpConfig;
 use golden_core::result::{RequestResult, RunResult, Totals};
 use golden_core::runner::{run_with_events, run_with_options, RequestEventHandler};
+use golden_core::snapshot::{SnapshotMode, SnapshotOutcome, SnapshotStore};
 
 use crate::cli::{ReporterKind, RunArgs};
 use crate::discovery::{
@@ -31,6 +32,8 @@ struct RunContext<'a> {
     data: Vec<HashMap<String, String>>,
     only_failed: Option<HashMap<String, HashSet<String>>>,
     env_warned: AtomicBool,
+    snapshots: HashMap<PathBuf, std::sync::Arc<SnapshotStore>>,
+    snapshot_errors: Mutex<Vec<String>>,
 }
 
 /// Execute the run command. Returns the process exit code.
@@ -99,7 +102,7 @@ pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
         insecure: args.insecure,
         timeout_ms: args.timeout,
         no_cookies: args.no_cookies,
-        session: None,
+        ..HttpConfig::default()
     };
 
     let data = match &args.data {
@@ -119,6 +122,14 @@ pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
         None => Vec::new(),
     };
 
+    let snapshots = match open_snapshots(args, &workspace, &files) {
+        Ok(snapshots) => snapshots,
+        Err(e) => {
+            eprintln!("golden: {e}");
+            return FATAL;
+        }
+    };
+
     let context = RunContext {
         args,
         workspace,
@@ -127,6 +138,8 @@ pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
         data,
         only_failed,
         env_warned: AtomicBool::new(false),
+        snapshots,
+        snapshot_errors: Mutex::new(Vec::new()),
     };
 
     // json-stream owns the whole output stream (NDJSON), so it cannot be
@@ -164,6 +177,18 @@ pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
                 .map(|file| file_label(&context.workspace, file))
                 .collect();
             state::record_last_run(&context.workspace, &files_run, &result);
+            report_snapshots(&result);
+            let snapshot_errors = context
+                .snapshot_errors
+                .lock()
+                .map(|errors| errors.clone())
+                .unwrap_or_default();
+            if !snapshot_errors.is_empty() {
+                for error in &snapshot_errors {
+                    eprintln!("golden: {error}");
+                }
+                return FATAL;
+            }
             code_for_result(&result)
         }
         Err(code) => code,
@@ -608,12 +633,14 @@ fn run_one(
     }
 
     let iterations = context.args.iterations;
+    let mut cfg = context.cfg.clone();
+    cfg.snapshots = context.snapshots.get(&loaded.path).cloned();
     let mut result = match on_request {
         Some(cb) => run_with_events(
             &loaded.collection,
             &scopes,
             iterations,
-            &context.cfg,
+            &cfg,
             None,
             &context.data,
             Some(cb),
@@ -622,20 +649,130 @@ fn run_one(
             &loaded.collection,
             &scopes,
             iterations,
-            &context.cfg,
+            &cfg,
             false,
             &context.data,
         ),
     };
+    if let Some(snapshots) = &cfg.snapshots {
+        let whole_collection_ran =
+            !context.filter.is_set() && context.only_failed.is_none() && !context.args.bail;
+        if let Err(e) = snapshots.save(whole_collection_ran) {
+            if let Ok(mut errors) = context.snapshot_errors.lock() {
+                errors.push(e);
+            }
+        }
+    }
     for collection in &mut result.collections {
         collection.file = Some(label.clone());
     }
     result
 }
 
-/// Overlay a selected .env (path or name) onto the resolved scopes.
-/// A path that exists is read directly; a bare name resolves to
-/// `<workspace>/.env.<name>`.
+fn snapshot_mode(args: &RunArgs) -> Option<SnapshotMode> {
+    if args.update_snapshots {
+        return Some(SnapshotMode::Update);
+    }
+    if !args.snapshot {
+        return None;
+    }
+    let in_ci = std::env::var("CI")
+        .map(|value| !matches!(value.trim(), "" | "0" | "false"))
+        .unwrap_or(false);
+    Some(if in_ci {
+        SnapshotMode::Verify
+    } else {
+        SnapshotMode::Record
+    })
+}
+
+fn snapshot_file(collection_file: &Path) -> PathBuf {
+    let stem = collection_file
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("collection");
+    collection_file
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join("__snapshots__")
+        .join(format!("{stem}.snap.json"))
+}
+
+fn open_snapshots(
+    args: &RunArgs,
+    workspace: &Path,
+    files: &[PathBuf],
+) -> Result<HashMap<PathBuf, std::sync::Arc<SnapshotStore>>, String> {
+    let Some(mode) = snapshot_mode(args) else {
+        return Ok(HashMap::new());
+    };
+    files
+        .iter()
+        .map(|file| {
+            let path = snapshot_file(file);
+            let label = file_label(workspace, &path);
+            SnapshotStore::open(path, label, mode, &args.snapshot_ignore)
+                .map(|store| (file.clone(), std::sync::Arc::new(store)))
+        })
+        .collect()
+}
+
+fn report_snapshots(result: &RunResult) {
+    let mut counts: Vec<(SnapshotOutcome, usize)> = [
+        SnapshotOutcome::Matched,
+        SnapshotOutcome::Written,
+        SnapshotOutcome::Updated,
+        SnapshotOutcome::Mismatch,
+        SnapshotOutcome::Missing,
+    ]
+    .into_iter()
+    .map(|outcome| (outcome, 0))
+    .collect();
+    for request in result
+        .collections
+        .iter()
+        .flat_map(|collection| &collection.iterations)
+        .flat_map(|iteration| &iteration.requests)
+    {
+        if let Some(count) = counts
+            .iter_mut()
+            .find(|(outcome, _)| Some(*outcome) == request.snapshot)
+        {
+            count.1 += 1;
+        }
+    }
+    let count_of = |wanted: SnapshotOutcome| {
+        counts
+            .iter()
+            .find(|(outcome, _)| *outcome == wanted)
+            .map_or(0, |(_, count)| *count)
+    };
+    let parts: Vec<String> = counts
+        .iter()
+        .filter(|(_, count)| *count > 0)
+        .map(|(outcome, count)| {
+            let word = match outcome {
+                SnapshotOutcome::Mismatch => "changed",
+                other => other.as_str(),
+            };
+            format!("{count} {word}")
+        })
+        .collect();
+    if parts.is_empty() {
+        return;
+    }
+    let mut line = format!("golden: snapshots: {}.", parts.join(", "));
+    if count_of(SnapshotOutcome::Mismatch) > 0 {
+        line.push_str(
+            " If the change is intended, accept it with `golden run --update-snapshots`. For a field that is never the same twice, add `--snapshot-ignore <field>` to that command.",
+        );
+    }
+    if count_of(SnapshotOutcome::Written) > 0 {
+        line.push_str(" Commit the new files under __snapshots__/.");
+    }
+    eprintln!("{line}");
+}
+
 fn warn_env_not_found(workspace: &Path, selected: &str) {
     let mut names: Vec<String> = std::fs::read_dir(workspace)
         .map(|entries| {
@@ -659,6 +796,9 @@ fn warn_env_not_found(workspace: &Path, selected: &str) {
     );
 }
 
+/// Overlay a selected .env (path or name) onto the resolved scopes.
+/// A path that exists is read directly; a bare name resolves to
+/// `<workspace>/.env.<name>`.
 fn apply_env_override(
     workspace: &Path,
     sel: &str,
