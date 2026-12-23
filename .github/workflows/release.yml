@@ -161,8 +161,19 @@ jobs:
           dist build ${{ needs.plan.outputs.tag-flag }} \
             --output-format=json \
             --artifacts=local \
-            "--target=${{ join(matrix.targets, ' --target=') }}" \
+            --target=${{ join(matrix.targets, ' --target=') }} \
             > dist-manifest.json
+        shell: bash
+
+      # dist exits 0 when a target name matches nothing, and the release then ships without that platform.
+      - name: Check every target has an archive
+        run: |
+          for target in ${{ join(matrix.targets, ' ') }}; do
+            if ! compgen -G "target/distrib/*${target}*" >/dev/null; then
+              echo "::error title=No archive::dist built nothing for $target"
+              exit 1
+            fi
+          done
         shell: bash
 
       - name: Upload artifacts
