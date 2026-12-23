@@ -227,23 +227,38 @@ fn which(bin: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Reads the redirect of the public release page: it has no hourly request limit, unlike the REST API.
 fn latest_tag() -> Result<String, String> {
-    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+    let page = format!("https://github.com/{REPO}/releases/latest");
     let client = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|e| e.to_string())?;
-    let body = client
-        .get(&url)
+        .map_err(|e| lookup_failure(&e.to_string()))?;
+    let response = client
+        .get(&page)
         .header("User-Agent", "golden-cli")
         .send()
-        .map_err(|e| e.to_string())?
-        .text()
-        .map_err(|e| e.to_string())?;
-    let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
-    v.get("tag_name")
-        .and_then(|t| t.as_str())
-        .map(|s| s.to_string())
-        .ok_or_else(|| "no tag_name in the GitHub response".to_string())
+        .map_err(|e| lookup_failure(&e.to_string()))?;
+    response
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .and_then(|location| location.to_str().ok())
+        .and_then(tag_from_location)
+        .ok_or_else(|| {
+            lookup_failure(&format!(
+                "the release page answered {} and named no release",
+                response.status().as_u16()
+            ))
+        })
+}
+
+pub fn tag_from_location(location: &str) -> Option<String> {
+    let (_, tag) = location.rsplit_once("/releases/tag/")?;
+    (!tag.is_empty() && !tag.contains('/')).then(|| tag.to_string())
+}
+
+pub fn lookup_failure(reason: &str) -> String {
+    format!("{reason}. Check the network, or upgrade by hand: brew upgrade {TAP_FORMULA}")
 }
 
 #[cfg(test)]
@@ -328,6 +343,32 @@ mod tests {
     fn version_is_read_from_the_version_line() {
         assert_eq!(parse_version("golden 2.2.4\n"), Some("2.2.4".to_string()));
         assert_eq!(parse_version("nonsense"), None);
+    }
+
+    #[test]
+    fn latest_tag_is_the_end_of_the_release_page_redirect() {
+        assert_eq!(
+            tag_from_location("https://github.com/Andriiklymiuk/golden-cli/releases/tag/v2.2.4"),
+            Some("v2.2.4".to_string())
+        );
+        assert_eq!(
+            tag_from_location("https://github.com/Andriiklymiuk/golden-cli/releases"),
+            None
+        );
+        assert_eq!(
+            tag_from_location("https://example.test/releases/tag/"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_failed_version_lookup_says_how_to_upgrade_by_hand() {
+        let message = lookup_failure("the release page answered 429");
+        assert!(message.contains("answered 429"), "{message}");
+        assert!(
+            message.contains("brew upgrade andriiklymiuk/homebrew-tools/golden"),
+            "{message}"
+        );
     }
 
     #[test]
