@@ -64,7 +64,8 @@ pub fn execute() -> i32 {
                 .status()
             {
                 Ok(s) if s.success() => {
-                    println!("Upgraded.");
+                    let installed = installed_version(&exe);
+                    println!("{}", brew_outcome(current, installed.as_deref(), &latest));
                     0
                 }
                 _ => {
@@ -139,6 +140,37 @@ pub fn is_outdated(current: &str, latest: &str) -> bool {
             .collect()
     }
     parts(latest) > parts(current)
+}
+
+/// What to tell the user after `brew upgrade` exits 0, which it also does when the tap has nothing newer.
+pub fn brew_outcome(before: &str, installed: Option<&str>, latest: &str) -> String {
+    let Some(installed) = installed else {
+        return "brew finished. Run `golden --version` to check what is installed.".to_string();
+    };
+    if !is_outdated(installed, latest) {
+        return format!("Upgraded to {installed}.");
+    }
+    let later = format!(
+        "Homebrew does not have {latest} yet (a new release takes a few minutes to reach it). \
+         Run `golden upgrade` again later."
+    );
+    if is_outdated(before, installed) {
+        format!("Upgraded to {installed}. {later}")
+    } else {
+        format!("Nothing changed: golden is still {installed}. {later}")
+    }
+}
+
+pub fn parse_version(version_output: &str) -> Option<String> {
+    let version = version_output.split_whitespace().nth(1)?;
+    version
+        .starts_with(|c: char| c.is_ascii_digit())
+        .then(|| version.to_string())
+}
+
+fn installed_version(exe: &Path) -> Option<String> {
+    let out = Command::new(exe).arg("--version").output().ok()?;
+    parse_version(&String::from_utf8(out.stdout).ok()?)
 }
 
 fn paths_equal(a: &Path, b: &Path) -> bool {
@@ -259,6 +291,43 @@ mod tests {
             ),
             InstallMethod::Unknown
         );
+    }
+
+    #[test]
+    fn brew_that_changed_nothing_is_not_called_an_upgrade() {
+        let message = brew_outcome("2.2.1", Some("2.2.1"), "2.2.3");
+        assert!(!message.contains("Upgraded"), "{message}");
+        assert!(message.contains("still 2.2.1"), "{message}");
+        assert!(message.contains("2.2.3"), "{message}");
+        assert!(message.contains("golden upgrade"), "{message}");
+    }
+
+    #[test]
+    fn brew_that_reached_the_latest_version_says_so() {
+        assert_eq!(
+            brew_outcome("2.2.1", Some("2.2.4"), "2.2.4"),
+            "Upgraded to 2.2.4."
+        );
+    }
+
+    #[test]
+    fn brew_that_stopped_short_of_the_latest_names_both_versions() {
+        let message = brew_outcome("2.2.0", Some("2.2.1"), "2.2.3");
+        assert!(message.starts_with("Upgraded to 2.2.1."), "{message}");
+        assert!(message.contains("2.2.3"), "{message}");
+    }
+
+    #[test]
+    fn an_unreadable_version_after_brew_asks_the_user_to_check() {
+        let message = brew_outcome("2.2.1", None, "2.2.3");
+        assert!(!message.contains("Upgraded"), "{message}");
+        assert!(message.contains("golden --version"), "{message}");
+    }
+
+    #[test]
+    fn version_is_read_from_the_version_line() {
+        assert_eq!(parse_version("golden 2.2.4\n"), Some("2.2.4".to_string()));
+        assert_eq!(parse_version("nonsense"), None);
     }
 
     #[test]
