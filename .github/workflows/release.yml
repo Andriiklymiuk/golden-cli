@@ -96,12 +96,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macOS ARM
+          # One job for both macOS targets: two jobs need two hosted mac runners at once, and the one left in the queue is cancelled after 15 minutes.
           - os: macos-latest
-            targets: [aarch64-apple-darwin]
-          # macOS Intel
-          - os: macos-latest
-            targets: [x86_64-apple-darwin]
+            targets: [aarch64-apple-darwin, x86_64-apple-darwin]
           # Linux x86_64 musl (static)
           - os: ubuntu-latest
             targets: [x86_64-unknown-linux-musl]
@@ -127,6 +124,8 @@ jobs:
 
       - name: Install Rust (stable)
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ join(matrix.targets, ',') }}
 
       # Musl cross-compilation toolchain (Linux targets only).
       - name: Set up cross-compilation toolchain (musl)
