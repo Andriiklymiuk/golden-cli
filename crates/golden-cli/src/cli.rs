@@ -161,6 +161,10 @@ pub struct RunArgs {
     /// per iteration, overlaying the variables and feeding pm.iterationData.
     #[arg(short = 'd', long, value_name = "FILE")]
     pub data: Option<String>,
+
+    /// Run only the requests that failed in the last run from this folder.
+    #[arg(long)]
+    pub failed: bool,
 }
 
 #[derive(Debug, Args)]

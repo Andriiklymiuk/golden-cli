@@ -1060,7 +1060,6 @@ mod tests {
                 time_ms: 5,
             }),
             result: golden_core::result::RequestResult {
-                skipped: false,
                 logs: Vec::new(),
                 name: "a".into(),
                 method: "GET".into(),
@@ -1069,6 +1068,7 @@ mod tests {
                 time_ms: 5,
                 assertions: vec![],
                 error: None,
+                ..Default::default()
             },
         }
     }
@@ -1078,7 +1078,6 @@ mod tests {
             sent_headers: Vec::new(),
             response: None,
             result: golden_core::result::RequestResult {
-                skipped: false,
                 logs: Vec::new(),
                 name: "a".into(),
                 method: "GET".into(),
@@ -1087,6 +1086,7 @@ mod tests {
                 time_ms: 0,
                 assertions: vec![],
                 error: Some(msg.into()),
+                ..Default::default()
             },
         }
     }

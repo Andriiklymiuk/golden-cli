@@ -557,7 +557,6 @@ mod tests {
 
     fn rr_ok(name: &str) -> RequestResult {
         RequestResult {
-            skipped: false,
             logs: Vec::new(),
             name: name.into(),
             method: "GET".into(),
@@ -571,12 +570,14 @@ mod tests {
                 error: None,
             }],
             error: None,
+            ..Default::default()
         }
     }
 
     fn run_result_with(reqs: Vec<RequestResult>) -> RunResult {
         RunResult {
             collections: vec![CollectionResult {
+                file: None,
                 name: "C".into(),
                 iterations: vec![Iteration {
                     index: 1,

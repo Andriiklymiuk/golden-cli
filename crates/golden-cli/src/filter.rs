@@ -61,6 +61,30 @@ pub fn prune_collection(collection: &mut Collection, filter: &Filter) {
     collection.item = prune_items(std::mem::take(&mut collection.item), filter, false);
 }
 
+pub fn retain_ids(collection: &mut Collection, ids: &std::collections::HashSet<String>) {
+    collection.item = retain_items(std::mem::take(&mut collection.item), ids);
+}
+
+fn retain_items(items: Vec<Item>, ids: &std::collections::HashSet<String>) -> Vec<Item> {
+    let mut kept = Vec::new();
+    for mut item in items {
+        if let Some(children) = item.item.take() {
+            let remaining = retain_items(children, ids);
+            if !remaining.is_empty() {
+                item.item = Some(remaining);
+                kept.push(item);
+            }
+        } else if item
+            .source
+            .as_ref()
+            .is_some_and(|source| ids.contains(&source.address))
+        {
+            kept.push(item);
+        }
+    }
+    kept
+}
+
 fn prune_items(items: Vec<Item>, filter: &Filter, parent_matched: bool) -> Vec<Item> {
     let mut kept = Vec::new();
     for mut item in items {

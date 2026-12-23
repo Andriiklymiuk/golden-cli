@@ -173,12 +173,12 @@ mod tests {
     fn sample() -> RunResult {
         RunResult {
             collections: vec![CollectionResult {
+                file: None,
                 name: "Sample & Co".into(),
                 iterations: vec![Iteration {
                     index: 1,
                     requests: vec![
                         RequestResult {
-                            skipped: false,
                             logs: Vec::new(),
                             name: "login".into(),
                             method: "POST".into(),
@@ -192,9 +192,9 @@ mod tests {
                                 error: None,
                             }],
                             error: None,
+                            ..Default::default()
                         },
                         RequestResult {
-                            skipped: false,
                             logs: Vec::new(),
                             name: "me".into(),
                             method: "GET".into(),
@@ -208,6 +208,7 @@ mod tests {
                                 error: Some("expected < 400 got 500".into()),
                             }],
                             error: None,
+                            ..Default::default()
                         },
                     ],
                 }],

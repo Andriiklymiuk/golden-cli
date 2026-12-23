@@ -20,8 +20,9 @@ pub struct Loaded {
 /// the CLI can surface a useful message and exit with code 2.
 pub fn load(path: &Path) -> Result<Loaded, String> {
     let raw = std::fs::read_to_string(path).map_err(|e| format!("{}: {}", path.display(), e))?;
-    let collection: Collection =
+    let mut collection: Collection =
         serde_json::from_str(&raw).map_err(|e| format!("{}: {}", path.display(), e))?;
+    golden_core::source::annotate(&mut collection, &raw);
     let collections_root = path.parent().unwrap_or(Path::new(".")).to_path_buf();
     let workspace = collections_root
         .parent()

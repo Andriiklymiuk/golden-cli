@@ -30,11 +30,11 @@ mod tests {
     fn sample() -> RunResult {
         RunResult {
             collections: vec![CollectionResult {
+                file: None,
                 name: "Sample".into(),
                 iterations: vec![Iteration {
                     index: 1,
                     requests: vec![RequestResult {
-                        skipped: false,
                         logs: Vec::new(),
                         name: "login".into(),
                         method: "POST".into(),
@@ -48,6 +48,7 @@ mod tests {
                             error: None,
                         }],
                         error: None,
+                        ..Default::default()
                     }],
                 }],
                 stats: vec![],

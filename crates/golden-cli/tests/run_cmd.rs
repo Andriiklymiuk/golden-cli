@@ -395,3 +395,181 @@ fn run_no_cookies_keeps_the_cookie_out_of_the_next_request() {
         .code(2)
         .stdout(predicate::str::contains("2 requests, 1 failed"));
 }
+
+fn failing_workspace(server: &MockServer) -> tempfile::TempDir {
+    server.mock(|when, then| {
+        when.path("/ok");
+        then.status(200).body(r#"{"ok":true}"#);
+    });
+    server.mock(|when, then| {
+        when.path("/secret");
+        then.status(401)
+            .header("content-type", "application/json")
+            .body(r#"{"error":"token expired","token":"server-side-secret"}"#);
+    });
+    let ws = tempdir().unwrap();
+    let coll = format!(
+        r#"{{
+  "info": {{ "name": "Shop" }},
+  "item": [
+    {{ "name": "get", "request": {{ "method": "GET", "url": "{base}/ok" }} }},
+    {{
+      "name": "Admin",
+      "item": [
+        {{ "name": "get", "request": {{ "method": "GET", "url": "{base}/ok" }} }},
+        {{
+          "name": "orders",
+          "event": [{{ "listen": "test", "script": {{ "exec": ["pm.test('is 200', function () {{ pm.response.to.have.status(200); }});"] }} }}],
+          "request": {{
+            "method": "POST",
+            "url": "{base}/secret",
+            "header": [{{ "key": "Authorization", "value": "Bearer client-side-secret" }}],
+            "body": {{ "mode": "raw", "raw": "{{\"password\":\"hunter2\",\"note\":\"hi\"}}" }}
+          }}
+        }}
+      ]
+    }}
+  ]
+}}"#,
+        base = server.base_url()
+    );
+    write(ws.path(), "collections/shop.json", &coll);
+    ws
+}
+
+fn golden_in(ws: &tempfile::TempDir) -> Command {
+    let mut command = Command::cargo_bin("golden").unwrap();
+    command
+        .current_dir(ws.path())
+        .env("GOLDEN_STATE_DIR", ws.path().join("state"));
+    command
+}
+
+fn json_report(ws: &tempfile::TempDir, args: &[&str]) -> serde_json::Value {
+    let output = golden_in(ws).args(args).output().unwrap();
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
+        panic!(
+            "not json ({e}): {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+    })
+}
+
+#[test]
+fn json_report_tells_same_named_requests_apart() {
+    let server = MockServer::start();
+    let ws = failing_workspace(&server);
+    let report = json_report(&ws, &["run", "--reporter", "json"]);
+    let collection = &report["collections"][0];
+    assert_eq!(collection["file"], "collections/shop.json");
+    let requests = collection["iterations"][0]["requests"].as_array().unwrap();
+    assert_eq!(requests[0]["id"], "get");
+    assert_eq!(requests[1]["id"], "Admin/get");
+    assert_eq!(requests[2]["id"], "Admin/orders");
+    assert_eq!(requests[1]["path"], serde_json::json!(["Admin"]));
+    assert_eq!(requests[0]["line"], 4);
+    assert_eq!(requests[2]["line"], 9);
+    assert_eq!(requests[0]["passed"], true);
+    assert_eq!(requests[2]["passed"], false);
+}
+
+#[test]
+fn json_report_explains_a_failure_and_hides_secrets() {
+    let server = MockServer::start();
+    let ws = failing_workspace(&server);
+    let report = json_report(&ws, &["run", "--reporter", "json"]);
+    let requests = report["collections"][0]["iterations"][0]["requests"]
+        .as_array()
+        .unwrap();
+    assert!(
+        requests[0].get("failure").is_none(),
+        "passing request carries detail"
+    );
+
+    let failure = &requests[2]["failure"];
+    assert_eq!(failure["response"]["status"], 401);
+    assert_eq!(failure["response"]["status_text"], "Unauthorized");
+    let response_body = failure["response"]["body"].as_str().unwrap();
+    assert!(response_body.contains("token expired"), "{response_body}");
+    assert!(
+        !response_body.contains("server-side-secret"),
+        "{response_body}"
+    );
+    assert_eq!(failure["request"]["method"], "POST");
+    let sent = failure["request"].to_string();
+    assert!(!sent.contains("client-side-secret"), "{sent}");
+    assert!(!sent.contains("hunter2"), "{sent}");
+    assert!(sent.contains("hi"), "{sent}");
+    let hint = failure["hint"].as_str().unwrap();
+    assert!(hint.contains("401"), "{hint}");
+}
+
+#[test]
+fn pretty_report_points_at_the_failed_request() {
+    let server = MockServer::start();
+    let ws = failing_workspace(&server);
+    golden_in(&ws)
+        .args(["run"])
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains("collections/shop.json:9"))
+        .stdout(predicate::str::contains("token expired"))
+        .stdout(predicate::str::contains("hint:"));
+}
+
+#[test]
+fn failed_flag_reruns_only_what_failed_last_time() {
+    let server = MockServer::start();
+    let ws = failing_workspace(&server);
+    golden_in(&ws).args(["run"]).assert().code(1);
+
+    let report = json_report(&ws, &["run", "--failed", "--reporter", "json"]);
+    assert_eq!(report["totals"]["requests"], 1);
+    assert_eq!(
+        report["collections"][0]["iterations"][0]["requests"][0]["id"],
+        "Admin/orders"
+    );
+}
+
+#[test]
+fn failed_flag_with_nothing_recorded_says_so_and_runs_nothing() {
+    let server = MockServer::start();
+    let ws = failing_workspace(&server);
+    golden_in(&ws)
+        .args(["run", "--failed"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("no failed requests recorded"));
+
+    golden_in(&ws)
+        .args(["run", "--filter", "get"])
+        .assert()
+        .success();
+    golden_in(&ws)
+        .args(["run", "--failed"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("last run had no failures"));
+}
+
+#[test]
+fn failed_flag_with_nothing_to_run_still_writes_a_machine_report() {
+    let server = MockServer::start();
+    let ws = failing_workspace(&server);
+    let report = json_report(&ws, &["run", "--failed", "--reporter", "json"]);
+    assert_eq!(report["totals"]["requests"], 0);
+    assert_eq!(report["collections"], serde_json::json!([]));
+
+    let stream = golden_in(&ws)
+        .args(["run", "--failed", "--reporter", "json-stream"])
+        .output()
+        .unwrap();
+    let last_line = String::from_utf8_lossy(&stream.stdout)
+        .lines()
+        .last()
+        .unwrap_or("")
+        .to_string();
+    let done: serde_json::Value = serde_json::from_str(&last_line).unwrap();
+    assert_eq!(done["type"], "done");
+}

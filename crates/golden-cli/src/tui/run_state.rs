@@ -71,7 +71,6 @@ mod tests {
 
     fn rr(name: &str, status: Option<u16>, pass_assert: bool, err: Option<&str>) -> RequestResult {
         RequestResult {
-            skipped: false,
             logs: Vec::new(),
             name: name.into(),
             method: "GET".into(),
@@ -85,12 +84,14 @@ mod tests {
                 error: None,
             }],
             error: err.map(|e| e.into()),
+            ..Default::default()
         }
     }
 
     fn result_with(reqs: Vec<RequestResult>) -> RunResult {
         RunResult {
             collections: vec![CollectionResult {
+                file: None,
                 name: "C".into(),
                 iterations: vec![Iteration {
                     index: 1,

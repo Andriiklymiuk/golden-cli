@@ -249,6 +249,20 @@ fn implied_content_type(body: &Body) -> Option<&'static str> {
     }
 }
 
+pub fn body_text(req: &Request, vars: &HashMap<String, String>) -> Option<String> {
+    let body = req.body.as_ref()?;
+    if body.mode == "formdata" {
+        let fields: Vec<String> = body
+            .formdata
+            .iter()
+            .filter(|field| !field.disabled)
+            .map(|field| substitute(&field.key, vars))
+            .collect();
+        return Some(format!("multipart fields: {}", fields.join(", ")));
+    }
+    build_body(body, vars)
+}
+
 fn has_content_type(req: &Request, vars: &HashMap<String, String>) -> bool {
     req.header
         .iter()

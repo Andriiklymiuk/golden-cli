@@ -58,12 +58,12 @@ mod tests {
     fn extracts_names_and_pass_flags() {
         let result = RunResult {
             collections: vec![CollectionResult {
+                file: None,
                 name: "c".into(),
                 stats: vec![],
                 iterations: vec![Iteration {
                     index: 1,
                     requests: vec![RequestResult {
-                        skipped: false,
                         logs: Vec::new(),
                         name: "r".into(),
                         method: "GET".into(),
@@ -85,6 +85,7 @@ mod tests {
                             },
                         ],
                         error: None,
+                        ..Default::default()
                     }],
                 }],
             }],

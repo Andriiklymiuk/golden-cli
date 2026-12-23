@@ -42,6 +42,7 @@ pub fn normalize(json_text: &str, name: &str) -> Result<Collection, String> {
         let request: Request = serde_json::from_value(value)
             .map_err(|e| format!("not a collection or request: {e}"))?;
         let item = Item {
+            source: None,
             name: item_name,
             description: None,
             item: None,
@@ -129,6 +130,7 @@ pub fn curl_to_collection(command: &str, name: &str) -> Result<Collection, Strin
     let coll_json = serde_json::json!({ "info": { "name": name }, "item": [] });
     let mut coll: Collection = serde_json::from_value(coll_json).map_err(|e| e.to_string())?;
     coll.item.push(Item {
+        source: None,
         name: name.to_string(),
         description: None,
         item: None,
@@ -225,6 +227,7 @@ pub fn openapi_to_collection(spec_json: &str) -> Result<Collection, String> {
                         body: None,
                     };
                     coll.item.push(Item {
+                        source: None,
                         name: format!("{m} {path}"),
                         description: None,
                         item: None,

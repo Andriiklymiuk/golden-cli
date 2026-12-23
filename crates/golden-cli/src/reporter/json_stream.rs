@@ -55,7 +55,6 @@ mod tests {
 
     fn sample_request() -> RequestResult {
         RequestResult {
-            skipped: false,
             logs: Vec::new(),
             name: "login".into(),
             method: "POST".into(),
@@ -69,6 +68,7 @@ mod tests {
                 error: None,
             }],
             error: None,
+            ..Default::default()
         }
     }
 

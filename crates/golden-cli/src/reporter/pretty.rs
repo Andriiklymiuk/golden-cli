@@ -7,7 +7,7 @@ use std::io::{self, Write};
 
 use owo_colors::OwoColorize;
 
-use golden_core::result::{Assertion, CollectionResult, RequestResult, RunResult};
+use golden_core::result::{Assertion, CollectionResult, FailureDetail, RequestResult, RunResult};
 
 use super::Reporter;
 use crate::cli::ReporterKind;
@@ -28,7 +28,7 @@ impl Reporter for PrettyReporter {
                     write_iteration_header(out, iteration.index)?;
                 }
                 for req in &iteration.requests {
-                    write_request(out, req, color, multi)?;
+                    write_request(out, req, collection.file.as_deref(), color, multi)?;
                 }
             }
             write_collection_footer(out, collection)?;
@@ -69,6 +69,7 @@ pub(crate) fn write_collection_footer(
 pub(crate) fn write_request(
     out: &mut dyn Write,
     req: &RequestResult,
+    file: Option<&str>,
     color: bool,
     nested: bool,
 ) -> io::Result<()> {
@@ -103,6 +104,59 @@ pub(crate) fn write_request(
     }
     for a in &req.assertions {
         write_assertion(out, a, color, indent)?;
+    }
+    if let Some(failure) = &req.failure {
+        write_failure(out, req, failure, file, color, indent)?;
+    }
+    Ok(())
+}
+
+const RESPONSE_PREVIEW_CHARS: usize = 300;
+
+fn write_failure(
+    out: &mut dyn Write,
+    req: &RequestResult,
+    failure: &FailureDetail,
+    file: Option<&str>,
+    color: bool,
+    indent: &str,
+) -> io::Result<()> {
+    let place = match (file, req.line) {
+        (Some(file), Some(line)) => format!("{file}:{line}"),
+        (Some(file), None) => file.to_string(),
+        (None, _) => String::new(),
+    };
+    let at = [place.as_str(), req.id.as_str()]
+        .iter()
+        .filter(|part| !part.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join("  ");
+    if !at.is_empty() {
+        writeln!(out, "{indent}    {}", paint_dim(&format!("at {at}"), color))?;
+    }
+    if let Some(response) = &failure.response {
+        let one_line = response
+            .body
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut preview: String = one_line.chars().take(RESPONSE_PREVIEW_CHARS).collect();
+        if preview.len() < one_line.len() || response.body_truncated {
+            preview.push_str(" ...");
+        }
+        let line = format!(
+            "response {} {}: {}",
+            response.status, response.status_text, preview
+        );
+        writeln!(
+            out,
+            "{indent}    {}",
+            paint_dim(line.trim_end_matches([':', ' ']), color)
+        )?;
+    }
+    if let Some(hint) = &failure.hint {
+        writeln!(out, "{indent}    hint: {hint}")?;
     }
     Ok(())
 }
@@ -199,12 +253,12 @@ mod tests {
     fn sample() -> RunResult {
         RunResult {
             collections: vec![CollectionResult {
+                file: None,
                 name: "Sample".into(),
                 iterations: vec![Iteration {
                     index: 1,
                     requests: vec![
                         RequestResult {
-                            skipped: false,
                             logs: Vec::new(),
                             name: "login".into(),
                             method: "POST".into(),
@@ -218,9 +272,9 @@ mod tests {
                                 error: None,
                             }],
                             error: None,
+                            ..Default::default()
                         },
                         RequestResult {
-                            skipped: false,
                             logs: Vec::new(),
                             name: "me".into(),
                             method: "GET".into(),
@@ -234,6 +288,7 @@ mod tests {
                                 error: Some("expected 200 got 500".into()),
                             }],
                             error: None,
+                            ..Default::default()
                         },
                     ],
                 }],

@@ -9,6 +9,7 @@ pub mod exit;
 pub mod filter;
 pub mod load;
 pub mod reporter;
+pub mod state;
 pub mod tui;
 
 use std::process::ExitCode;

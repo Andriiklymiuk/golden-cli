@@ -63,12 +63,12 @@ const SENSITIVE_BODY_KEYS: &[&str] = &[
     "private_key",
 ];
 
-fn key_is_sensitive(key: &str) -> bool {
+pub(crate) fn key_is_sensitive(key: &str) -> bool {
     let lower = key.to_ascii_lowercase();
     SENSITIVE_BODY_KEYS.iter().any(|s| lower.contains(s))
 }
 
-fn mask_json_value(value: &mut serde_json::Value) {
+pub(crate) fn mask_json_value(value: &mut serde_json::Value) {
     match value {
         serde_json::Value::Object(map) => {
             for (k, v) in map.iter_mut() {

@@ -61,6 +61,41 @@ impl Step<'_> {
             .collect();
         view
     }
+
+    fn finish(
+        &self,
+        mut result: RequestResult,
+        request: &Request,
+        vars: &HashMap<String, String>,
+        sent_headers: &[(String, String)],
+        response: Option<&crate::http::HttpResponse>,
+    ) -> RequestResult {
+        let item = self.unit.item;
+        result.path = self.unit.folders.clone();
+        result.line = item.source.as_ref().and_then(|source| source.line);
+        result.id = match &item.source {
+            Some(source) => source.address.clone(),
+            None => self
+                .unit
+                .folders
+                .iter()
+                .chain(std::iter::once(&item.name))
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("/"),
+        };
+        if !result.passed() {
+            result.failure = Some(crate::failure::describe(&crate::failure::FailureContext {
+                request,
+                vars,
+                url: &result.url,
+                sent_headers,
+                response,
+                error: result.error.as_deref(),
+            }));
+        }
+        result
+    }
 }
 
 /// Read a collection-level script. Postman stores the top-level `event` array in
@@ -266,6 +301,7 @@ fn run_inner(
     let cfg = &cfg.in_session();
     let engine = RquickJsEngine::new();
     let mut collection_result = CollectionResult {
+        file: None,
         name: coll.info.name.clone(),
         iterations: Vec::new(),
         stats: Vec::new(),
@@ -468,6 +504,7 @@ pub fn run_single(
                 time_ms: 0,
                 assertions: Vec::new(),
                 error: Some("request not found".into()),
+                ..Default::default()
             },
             sent_headers: Vec::new(),
         };
@@ -547,7 +584,9 @@ fn run_one(
                 time_ms: 0,
                 assertions,
                 error: Some(format!("pre-request script error: {err}")),
+                ..Default::default()
             };
+            let rr = step.finish(rr, current, &live.text, &[], None);
             return (rr, next_request, None, Vec::new());
         }
         if let Some(patch) = &outcome.request_patch {
@@ -572,7 +611,9 @@ fn run_one(
             time_ms: 0,
             assertions,
             error: None,
+            ..Default::default()
         };
+        let rr = step.finish(rr, request, &live.text, &[], None);
         return (rr, next_request, None, Vec::new());
     }
     let sent_headers: Vec<(String, String)> = request
@@ -599,7 +640,9 @@ fn run_one(
                 time_ms: 0,
                 assertions: Vec::new(),
                 error: Some(e),
+                ..Default::default()
             };
+            let rr = step.finish(rr, request, &live.text, &sent_headers, None);
             return (rr, next_request, None, sent_headers);
         }
     };
@@ -636,7 +679,9 @@ fn run_one(
         time_ms: resp.time_ms,
         assertions,
         error: script_error,
+        ..Default::default()
     };
+    let rr = step.finish(rr, request, &live.text, &sent_headers, Some(&resp));
     (rr, next_request, Some(resp), sent_headers)
 }
 

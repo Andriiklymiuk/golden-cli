@@ -43,6 +43,15 @@ pub struct Item {
     pub event: Vec<Event>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
+    #[serde(skip)]
+    pub source: Option<ItemSource>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ItemSource {
+    /// Folder names and the item name joined by `/`, with `#n` on a repeated sibling name.
+    pub address: String,
+    pub line: Option<u32>,
 }
 
 impl Item {

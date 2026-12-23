@@ -354,6 +354,7 @@ fn new_request_item(name: &str, method: &str) -> Item {
     url_extra.insert("protocol".into(), serde_json::Value::String("https".into()));
     url_extra.insert("host".into(), serde_json::json!(["example", "com"]));
     Item {
+        source: None,
         name: name.to_string(),
         description: None,
         item: None,
@@ -386,6 +387,7 @@ pub fn add_request(
 /// Add a logical folder to the container addressed by `path`. Empty path == top level.
 pub fn add_folder(items: &mut Vec<Item>, path: &[usize], name: &str) -> Result<(), String> {
     let folder = Item {
+        source: None,
         name: name.to_string(),
         description: None,
         item: Some(Vec::new()),

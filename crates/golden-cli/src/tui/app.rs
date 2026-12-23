@@ -1644,6 +1644,7 @@ impl App {
             }),
         };
         let item = golden_core::model::Item {
+            source: None,
             name: format!("{} {}", e.method, e.url),
             description: None,
             item: None,
