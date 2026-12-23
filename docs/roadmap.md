@@ -57,6 +57,8 @@ Big ones: 3, 4, 6, 7, 10.
 - `--reporter html`: one self-contained report file.
 - TUI: the hint for a failed send shows under the error and on the Tests tab.
 - A smaller binary: 11.3 MB to 7.6 MB with full link-time optimisation and stripped symbols; run time unchanged (1.49 s and 1.48 s for 520 requests).
+- `golden upgrade`: reads the latest version from the release page, so it works when the hourly API limit of a shared address is used up, and it reports the version that is installed after Homebrew ran instead of always saying "Upgraded".
+- The release job: both macOS targets build in one job, and the job fails when a target has no archive.
 
 ## Later
 
