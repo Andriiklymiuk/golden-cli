@@ -184,6 +184,7 @@ pub struct App {
     pub last_assertions: Vec<golden_core::result::Assertion>,
     /// Test/pre-request script error from the most recent send, if any (response present).
     pub last_script_error: Option<String>,
+    pub last_hint: Option<String>,
     /// Which sub-tab of the response pane is active.
     pub response_tab: ResponseTab,
     /// Vertical scroll offset for the response body.
@@ -252,6 +253,7 @@ impl App {
             sending: false,
             last_assertions: Vec::new(),
             last_script_error: None,
+            last_hint: None,
             response_tab: ResponseTab::Body,
             response_scroll: 0,
             run: RunState::default(),

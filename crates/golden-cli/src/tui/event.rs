@@ -15,6 +15,11 @@ pub fn drain_send(app: &mut App, handle: &mut Option<SendHandle>) -> bool {
                 SendMsg::Done(out) => {
                     let out = *out;
                     app.last_assertions = out.result.assertions.clone();
+                    app.last_hint = out
+                        .result
+                        .failure
+                        .as_ref()
+                        .and_then(|failure| failure.hint.clone());
                     if let Some(resp) = out.response {
                         app.last_response = Some(resp);
                         app.last_error = None;
@@ -85,6 +90,7 @@ fn send_current(app: &mut App, send_handle: &mut Option<SendHandle>) {
         app.status = "sending...".into();
         app.last_assertions.clear();
         app.last_script_error = None;
+        app.last_hint = None;
         let workspace = app.collections_dir.clone();
         *send_handle = Some(spawn_send(
             coll,
@@ -114,6 +120,7 @@ fn replay_selected_history(app: &mut App, send_handle: &mut Option<SendHandle>) 
     app.status = "replaying...".into();
     app.last_assertions.clear();
     app.last_script_error = None;
+    app.last_hint = None;
     app.mode = Mode::Normal;
     let workspace = app.collections_dir.clone();
     *send_handle = Some(spawn_send(

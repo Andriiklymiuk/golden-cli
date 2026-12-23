@@ -114,10 +114,12 @@ fn unfiltered_lines(app: &App) -> Vec<Line<'static>> {
         return tests_tab(app);
     }
     let Some(resp) = &app.last_response else {
-        return vec![Line::styled(
+        let mut lines = vec![Line::styled(
             "(no response)",
             Style::default().fg(Color::DarkGray),
         )];
+        lines.extend(hint_line(app));
+        return lines;
     };
     match app.response_tab {
         ResponseTab::Body => {
@@ -169,6 +171,7 @@ fn tests_tab(app: &App) -> Vec<Line<'static>> {
             Style::default().fg(Color::Red),
         ));
     }
+    lines.extend(hint_line(app));
     if app.last_assertions.is_empty() {
         lines.push(Line::styled(
             "(no tests defined for this request)",
@@ -206,6 +209,12 @@ fn tests_tab(app: &App) -> Vec<Line<'static>> {
         }
     }
     lines
+}
+
+fn hint_line(app: &App) -> Option<Line<'static>> {
+    app.last_hint
+        .as_ref()
+        .map(|hint| Line::styled(format!("hint: {hint}"), Style::default().fg(Color::Yellow)))
 }
 
 #[cfg(test)]
@@ -432,6 +441,32 @@ mod tests {
             .iter()
             .any(|c| c.fg == ratatui::style::Color::Cyan);
         assert!(has_cyan, "focused response pane should have cyan border");
+    }
+
+    #[test]
+    fn a_hint_shows_under_the_error_and_on_the_tests_tab() {
+        let mut app = make_app(J);
+        app.last_error = Some("Connection refused".to_string());
+        app.last_hint =
+            Some("Nothing answers at http://127.0.0.1:1. Start the server.".to_string());
+        let draw = |app: &App| {
+            let mut terminal = Terminal::new(TestBackend::new(100, 20)).unwrap();
+            terminal.draw(|f| draw_response(f, app, f.area())).unwrap();
+            buf_content(&terminal)
+        };
+
+        let body = draw(&app);
+        assert!(
+            body.contains("hint: Nothing answers at http://127.0.0.1:1"),
+            "{body}"
+        );
+
+        app.response_tab = ResponseTab::Tests;
+        let tests = draw(&app);
+        assert!(tests.contains("hint: Nothing answers"), "{tests}");
+
+        app.last_hint = None;
+        assert!(!draw(&app).contains("hint:"));
     }
 
     #[test]

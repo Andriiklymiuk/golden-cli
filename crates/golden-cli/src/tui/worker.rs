@@ -496,6 +496,29 @@ mod tests {
     }
 
     #[test]
+    fn spawn_send_explains_a_failure_with_a_hint() {
+        let ws = tempfile::tempdir().unwrap();
+        let handle = spawn_send(
+            one_item_coll("http://127.0.0.1:1/nothing-here"),
+            vec![0],
+            VarScopes::default(),
+            HttpConfig::default(),
+            ws.path().to_path_buf(),
+        );
+        match handle.rx.recv().unwrap() {
+            SendMsg::Done(out) => {
+                let hint = out.result.failure.and_then(|failure| failure.hint);
+                assert!(
+                    hint.as_deref()
+                        .is_some_and(|h| h.contains("http://127.0.0.1:1")),
+                    "{hint:?}"
+                );
+            }
+            other => panic!("expected Done, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn spawn_send_records_resolved_replayable_entry() {
         // The recorded entry must carry the *resolved* URL/headers (unmasked) so the
         // replay path (which resends stored headers with an empty var map) works.

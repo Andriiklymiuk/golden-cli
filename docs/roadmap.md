@@ -55,6 +55,7 @@ Big ones: 3, 4, 6, 7, 10.
 - The editor's runner: **Run changed**.
 - `--reporter markdown` (job summary) and `--reporter annotations` (inline marks on a pull request); `pretty` stays on stdout when `--output` takes another format.
 - `--reporter html`: one self-contained report file.
+- TUI: the hint for a failed send shows under the error and on the Tests tab.
 - A smaller binary: 11.3 MB to 7.6 MB with full link-time optimisation and stripped symbols; run time unchanged (1.49 s and 1.48 s for 520 requests).
 
 ## Later
@@ -69,7 +70,7 @@ Big ones: 3, 4, 6, 7, 10.
 - A scaffolding command that adds a request without hand-editing JSON.
 - A mock server that replays saved examples.
 - Binary file bodies, proxy and client certificate flags.
-- TUI: failure detail, snapshot diff and rerun-failed keys.
+- TUI: snapshot diff and a rerun-failed key.
 - Code lenses in collection files to send or run from the JSON.
 
 ## Killed
