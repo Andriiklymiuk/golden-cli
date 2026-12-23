@@ -54,6 +54,40 @@ pub fn expand_paths(workspace: &Path, paths: &[String]) -> Vec<PathBuf> {
     dedupe(out)
 }
 
+pub fn file_label(workspace: &Path, file: &Path) -> String {
+    let shown = file.strip_prefix(workspace).unwrap_or(file);
+    shown.to_string_lossy().replace('\\', "/")
+}
+
+pub fn missing_paths(workspace: &Path, paths: &[String]) -> Vec<String> {
+    paths
+        .iter()
+        .filter(|p| !resolve_path(workspace, p).exists())
+        .cloned()
+        .collect()
+}
+
+pub fn report_no_collections(workspace: &Path, paths: &[String]) {
+    let missing = missing_paths(workspace, paths);
+    if !missing.is_empty() {
+        for path in &missing {
+            eprintln!("golden: '{path}' does not exist");
+        }
+        eprintln!("golden: no collections found");
+        return;
+    }
+    if !paths.is_empty() {
+        eprintln!(
+            "golden: no collections found in {}. A collection is a Postman v2.1 `*.json` file.",
+            paths.join(", ")
+        );
+        return;
+    }
+    eprintln!(
+        "golden: no collections found under collections/, .retriever/ or .golden/. Run `golden init` to create a sample, or pass a file or folder: `golden run path/to/collection.json`."
+    );
+}
+
 fn resolve_path(workspace: &Path, p: &str) -> PathBuf {
     let pb = PathBuf::from(p);
     if pb.is_absolute() {

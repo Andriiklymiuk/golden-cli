@@ -11,6 +11,7 @@ use golden_core::model::{Collection, Item};
 pub struct Filter {
     matcher: Option<GlobMatcher>,
     methods: Option<Vec<String>>,
+    by_path: bool,
 }
 
 impl Filter {
@@ -23,6 +24,7 @@ impl Filter {
         Ok(Filter {
             matcher,
             methods: None,
+            by_path: pattern.is_some_and(|p| p.contains('/')),
         })
     }
 
@@ -40,6 +42,28 @@ impl Filter {
             None => true,
             Some(m) => m.is_match(name),
         }
+    }
+
+    pub fn is_set(&self) -> bool {
+        self.matcher.is_some() || self.methods.is_some()
+    }
+
+    fn matches_item(&self, item: &Item) -> bool {
+        if self.matches(&item.name) {
+            return true;
+        }
+        if !self.by_path {
+            return false;
+        }
+        let Some(source) = &item.source else {
+            return false;
+        };
+        let without_repeat_mark = source
+            .address
+            .rsplit_once('#')
+            .filter(|(_, mark)| mark.chars().all(|c| c.is_ascii_digit()))
+            .map(|(address, _)| address);
+        self.matches(&source.address) || without_repeat_mark.is_some_and(|a| self.matches(a))
     }
 
     /// Does this request item pass the method allow-list?
@@ -89,7 +113,7 @@ fn prune_items(items: Vec<Item>, filter: &Filter, parent_matched: bool) -> Vec<I
     let mut kept = Vec::new();
     for mut item in items {
         if item.is_folder() {
-            let folder_matched = parent_matched || filter.matches(&item.name);
+            let folder_matched = parent_matched || filter.matches_item(&item);
             let children = item.item.take().unwrap_or_default();
             let pruned = prune_items(children, filter, folder_matched);
             if !pruned.is_empty() {
@@ -97,7 +121,7 @@ fn prune_items(items: Vec<Item>, filter: &Filter, parent_matched: bool) -> Vec<I
                 kept.push(item);
             }
         } else if item.is_request()
-            && (parent_matched || filter.matches(&item.name))
+            && (parent_matched || filter.matches_item(&item))
             && filter.method_ok(&item)
         {
             kept.push(item);

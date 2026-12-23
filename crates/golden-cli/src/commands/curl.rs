@@ -33,7 +33,7 @@ pub fn execute(args: &CurlArgs) -> i32 {
     } else {
         let files = discover(&workspace, &[], env_paths());
         if files.is_empty() {
-            eprintln!("golden: no collections found");
+            crate::discovery::report_no_collections(&workspace, &[]);
             return FATAL;
         }
         let mut found = None;

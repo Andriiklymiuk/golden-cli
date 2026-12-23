@@ -44,7 +44,9 @@ pub fn run() -> ExitCode {
         Some(Command::Completion { shell }) => commands::completion::execute(*shell),
         Some(Command::Mcp { read_only }) => commands::mcp::execute(*read_only, &cli.collections),
         Some(Command::Upgrade) => commands::upgrade::execute(),
-        Some(Command::Doctor { fix }) => commands::doctor::execute(*fix, &cli.collections),
+        Some(Command::Doctor { fix, json }) => {
+            commands::doctor::execute(*fix, *json, &cli.collections)
+        }
     };
     ExitCode::from(code as u8)
 }

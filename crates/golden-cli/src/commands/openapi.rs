@@ -32,7 +32,7 @@ pub fn execute(args: &OpenapiArgs, collections_override: &[String]) -> i32 {
         expand_paths(&workspace, &args.paths)
     };
     if files.is_empty() {
-        eprintln!("golden: no collections found");
+        crate::discovery::report_no_collections(&workspace, &[]);
         return FATAL;
     }
 

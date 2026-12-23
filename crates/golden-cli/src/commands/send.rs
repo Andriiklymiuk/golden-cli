@@ -153,7 +153,7 @@ pub fn execute(args: &SendArgs, collections_override: &[String]) -> i32 {
     } else {
         let files = discover(&workspace, collections_override, env_paths());
         if files.is_empty() {
-            eprintln!("golden: no collections found");
+            crate::discovery::report_no_collections(&workspace, &[]);
             return FATAL;
         }
 

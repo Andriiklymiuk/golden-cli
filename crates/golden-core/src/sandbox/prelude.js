@@ -619,8 +619,9 @@
       },
       set: function (k, v) {
         k = String(k);
+        // Numbers and booleans read back as text, as they always have; only objects and arrays keep their type.
         var json = null;
-        if (typeof v !== 'string' && v !== undefined) {
+        if (v !== null && typeof v === 'object') {
           try { json = JSON.stringify(v); } catch (e) { json = null; }
           if (json === undefined) json = null;
         }

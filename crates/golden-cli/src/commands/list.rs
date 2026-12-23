@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use golden_core::model::{Collection, Item};
 
 use crate::cli::ListArgs;
-use crate::discovery::{discover, env_paths, expand_paths};
+use crate::discovery::{discover, env_paths, expand_paths, report_no_collections};
 use crate::exit::FATAL;
 use crate::filter::{prune_collection, Filter};
 use crate::load::load;
@@ -27,7 +27,7 @@ pub fn execute(args: &ListArgs, collections_override: &[String]) -> i32 {
     };
 
     if files.is_empty() {
-        eprintln!("golden: no collections found");
+        report_no_collections(&workspace, &args.paths);
         return FATAL;
     }
 
@@ -38,6 +38,10 @@ pub fn execute(args: &ListArgs, collections_override: &[String]) -> i32 {
             return FATAL;
         }
     };
+
+    if args.json {
+        return list_json(&workspace, &files, &filter);
+    }
 
     let stdout = io::stdout();
     let mut out = stdout.lock();
@@ -56,6 +60,49 @@ pub fn execute(args: &ListArgs, collections_override: &[String]) -> i32 {
         }
     }
     0
+}
+
+fn list_json(workspace: &std::path::Path, files: &[std::path::PathBuf], filter: &Filter) -> i32 {
+    let mut collections = Vec::new();
+    for file in files {
+        let mut loaded = match load(file) {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("golden: {e}");
+                return FATAL;
+            }
+        };
+        prune_collection(&mut loaded.collection, filter);
+        let mut requests = Vec::new();
+        collect_requests(&loaded.collection.item, &[], &mut requests);
+        collections.push(serde_json::json!({
+            "name": loaded.collection.info.name,
+            "file": crate::discovery::file_label(workspace, file),
+            "requests": requests,
+        }));
+    }
+    println!("{}", serde_json::json!({ "collections": collections }));
+    0
+}
+
+fn collect_requests(items: &[Item], folders: &[String], out: &mut Vec<serde_json::Value>) {
+    for item in items {
+        if let Some(children) = &item.item {
+            let mut inner = folders.to_vec();
+            inner.push(item.name.clone());
+            collect_requests(children, &inner, out);
+        } else if let Some(request) = &item.request {
+            let source = item.source.as_ref();
+            out.push(serde_json::json!({
+                "id": source.map(|s| s.address.clone()).unwrap_or_else(|| item.name.clone()),
+                "name": item.name,
+                "method": request.method,
+                "url": request.url.raw(),
+                "path": folders,
+                "line": source.and_then(|s| s.line),
+            }));
+        }
+    }
 }
 
 fn print_collection(

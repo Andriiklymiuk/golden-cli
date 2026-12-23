@@ -8,13 +8,31 @@ use crate::commands::completion::{
     complete_collections, complete_envs, complete_filter, complete_paths, complete_requests,
 };
 
+const EXIT_CODES_AND_EXAMPLES: &str = "\
+Exit codes:
+  0  every request was sent and every test passed
+  1  at least one test failed
+  2  a request failed with no test to judge it (not sent, script error, or
+     HTTP 400+ without tests), or golden could not start
+
+Examples:
+  golden run                              every collection under collections/
+  golden run --reporter json              the same, as one JSON document
+  golden run collections/api.json -e staging
+  golden run --filter 'Users/*' --bail    one folder, stop at the first failure
+  golden run --failed                     only what failed last time
+  golden list --json                      every request with its id, file and line
+  golden send \"My API\" \"Login\"            one request, with its response
+  golden doctor                           what is missing before a run";
+
 /// golden: run Postman v2.1 collections from the terminal and CI.
 #[derive(Debug, Parser)]
 #[command(
     name = "golden",
     version,
     disable_version_flag = true,
-    about = "Run Postman v2.1 collections headlessly"
+    about = "Run Postman v2.1 collections headlessly",
+    after_help = EXIT_CODES_AND_EXAMPLES
 )]
 pub struct Cli {
     /// Subcommand. When omitted, `golden` launches the interactive TUI.
@@ -33,6 +51,7 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Run one or many collections (or a directory of them).
+    #[command(after_help = EXIT_CODES_AND_EXAMPLES)]
     Run(RunArgs),
     /// List discovered collections and their requests.
     List(ListArgs),
@@ -79,6 +98,9 @@ pub enum Command {
         /// Apply safe fixes (e.g. seed `collections/` when none are found).
         #[arg(short = 'f', long)]
         fix: bool,
+        /// Print the findings as one JSON document on stdout.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -148,7 +170,8 @@ pub struct RunArgs {
     #[arg(long)]
     pub no_cookies: bool,
 
-    /// Include only requests/folders whose name matches this glob.
+    /// Include only requests/folders whose name matches this glob. A glob with
+    /// a `/` matches the folder path too, e.g. `Users/*` or `Users/Admin/get`.
     #[arg(short = 'f', long, value_name = "GLOB", add = ArgValueCompleter::new(complete_filter))]
     pub filter: Option<String>,
 
@@ -173,13 +196,19 @@ pub struct ListArgs {
     #[arg(value_name = "PATHS", add = ArgValueCompleter::new(complete_paths))]
     pub paths: Vec<String>,
 
-    /// Include only requests/folders whose name matches this glob.
+    /// Include only requests/folders whose name matches this glob. A glob with
+    /// a `/` matches the folder path too, e.g. `Users/*`.
     #[arg(short = 'f', long, value_name = "GLOB", add = ArgValueCompleter::new(complete_filter))]
     pub filter: Option<String>,
 
     /// Include only requests with these HTTP methods (repeatable, case-insensitive).
     #[arg(short = 'X', long = "method", value_name = "METHOD")]
     pub method: Vec<String>,
+
+    /// Print every request as one JSON document on stdout: id, name, method,
+    /// url, folder path, file and line.
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Debug, Args)]

@@ -56,9 +56,9 @@
      "listen": "test",
      "script": {
       "exec": [
-       "pm.environment.set('num', 5); pm.environment.set('obj', {a:1}); pm.environment.set('flag', true);",
-       "pm.test('num', () => pm.expect(pm.environment.get('num')).to.eql(5));",
-       "pm.test('obj', () => pm.expect(pm.environment.get('obj')).to.eql({a:1}));"
+       "pm.environment.set('num', 5); pm.environment.set('obj', {a:1}); pm.environment.set('list', [1, 'two']);",
+       "pm.test('obj', () => pm.expect(pm.environment.get('obj')).to.eql({a:1}));",
+       "pm.test('list', () => pm.expect(pm.environment.get('list')).to.eql([1, 'two']));"
       ]
      }
     }
@@ -1029,9 +1029,8 @@
      "listen": "test",
      "script": {
       "exec": [
-       "pm.test('number', () => pm.expect(pm.environment.get('num')).to.eql(5));",
        "pm.test('object', () => pm.expect(pm.environment.get('obj').a).to.eql(1));",
-       "pm.test('flag', () => pm.expect(pm.environment.get('flag')).to.eql(true));"
+       "pm.test('list', () => pm.expect(pm.environment.get('list')[1]).to.eql('two'));"
       ]
      }
     }

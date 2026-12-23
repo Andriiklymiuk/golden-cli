@@ -76,29 +76,12 @@ fn capped(text: &str) -> (String, bool) {
     (text[..end].to_string(), true)
 }
 
-fn unresolved_variables(text: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut rest = text;
-    while let Some(start) = rest.find("{{") {
-        let after = &rest[start + 2..];
-        let Some(end) = after.find("}}") else {
-            break;
-        };
-        let name = after[..end].trim().to_string();
-        if !name.is_empty() && !names.contains(&name) {
-            names.push(name);
-        }
-        rest = &after[end + 2..];
-    }
-    names
-}
-
 fn hint(context: &FailureContext<'_>) -> Option<String> {
-    let mut unresolved = unresolved_variables(context.url);
+    let mut unresolved = crate::subst::placeholders(context.url);
     for (name, value) in context.sent_headers {
-        for variable in unresolved_variables(name)
+        for variable in crate::subst::placeholders(name)
             .into_iter()
-            .chain(unresolved_variables(value))
+            .chain(crate::subst::placeholders(value))
         {
             if !unresolved.contains(&variable) {
                 unresolved.push(variable);
@@ -151,7 +134,7 @@ fn hint(context: &FailureContext<'_>) -> Option<String> {
                 "The TLS handshake failed. For a self-signed certificate on a test server, pass `--insecure`.".to_string(),
             );
         }
-        if lower.contains("relative url") || lower.contains("builder error") {
+        if lower.contains("is not valid") {
             return Some(
                 "The URL is not complete. It needs a scheme and a host, for example https://api.example.com/path.".to_string(),
             );

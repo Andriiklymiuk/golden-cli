@@ -31,7 +31,7 @@ pub enum ScopeOp {
         scope: Scope,
         key: String,
         value: String,
-        /// The JSON form of a non-string value, so a later `get` returns the same type.
+        /// The JSON form of an object or array, so a later `get` returns it whole.
         json: Option<String>,
     },
     Unset {
@@ -175,7 +175,7 @@ pub struct RequestView {
     pub iteration: u32,
     pub iteration_count: u32,
     pub data: HashMap<String, String>,
-    /// JSON text of the variables a script stored with a non-string value.
+    /// JSON text of the variables a script stored as an object or array.
     pub typed_vars: HashMap<String, String>,
     pub cookies: Vec<(String, String)>,
     /// Collection name, then folder names, then the request name.

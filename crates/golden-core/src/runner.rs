@@ -29,7 +29,7 @@ struct RunUnit<'a> {
     auth: Option<&'a serde_json::Value>,
 }
 
-/// `typed` holds the JSON of values a script stored as a non-string, so `get` returns that type.
+/// `typed` holds the JSON of objects and arrays a script stored, so `get` returns them whole.
 #[derive(Default)]
 struct LiveVars {
     text: HashMap<String, String>,
@@ -1024,6 +1024,35 @@ mod tests {
             rr.assertions.iter().all(|a| a.passed),
             "an ancestor assertion failed"
         );
+    }
+
+    #[test]
+    fn a_number_set_by_a_script_reads_back_as_text_and_an_object_stays_whole() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.path("/a");
+            then.status(200);
+        });
+        let coll: Collection = serde_json::from_str(&format!(
+            r#"{{"info":{{"name":"C"}},"item":[
+                {{"name":"store","request":{{"method":"GET","url":"{base}/a"}},
+                  "event":[{{"listen":"test","script":{{"exec":[
+                    "pm.collectionVariables.set('userId', 1);",
+                    "pm.collectionVariables.set('user', {{ id: 1, tags: ['a'] }});",
+                    "pm.test('same script', function () {{ pm.expect(pm.collectionVariables.get('userId')).to.equal('1'); }});"
+                  ]}}}}]}},
+                {{"name":"read","request":{{"method":"GET","url":"{base}/a"}},
+                  "event":[{{"listen":"test","script":{{"exec":[
+                    "pm.test('text', function () {{ pm.expect(pm.collectionVariables.get('userId')).to.equal('1'); }});",
+                    "pm.test('whole', function () {{ pm.expect(pm.collectionVariables.get('user').tags).to.eql(['a']); }});"
+                  ]}}}}]}}
+            ]}}"#,
+            base = server.base_url()
+        ))
+        .unwrap();
+        let result = run(&coll, &VarScopes::default(), 1, &HttpConfig::default());
+        assert_eq!(result.totals.assertions, 3);
+        assert_eq!(result.totals.failed_assertions, 0, "{result:?}");
     }
 
     #[test]

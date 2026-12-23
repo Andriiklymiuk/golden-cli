@@ -47,6 +47,17 @@ fn replace_str(text: &str, vars: &HashMap<String, String>) -> String {
 /// Resolve a Postman dynamic variable (the part after `$`). `None` for unknown
 /// tokens so the caller leaves `{{$token}}` literal. Randomness reuses the uuid
 /// crate (already a dependency) so no extra RNG/time crates are pulled in.
+pub fn placeholders(text: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for found in re().captures_iter(text) {
+        let name = found[1].trim().to_string();
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
 pub(crate) fn resolve_dynamic(token: &str) -> Option<String> {
     Some(match token {
         "guid" | "randomUUID" => Uuid::new_v4().to_string(),

@@ -11,7 +11,13 @@ use crate::discovery::{discover, env_paths};
 use crate::exit::FATAL;
 use crate::load::load;
 
-pub fn execute(fix: bool, collections_override: &[String]) -> i32 {
+struct FileFinding {
+    file: String,
+    error: Option<String>,
+    unresolved: Vec<String>,
+}
+
+pub fn execute(fix: bool, json: bool, collections_override: &[String]) -> i32 {
     let workspace = match std::env::current_dir() {
         Ok(d) => d,
         Err(e) => {
@@ -24,41 +30,99 @@ pub fn execute(fix: bool, collections_override: &[String]) -> i32 {
 
     if files.is_empty() {
         if fix {
-            println!("• no collections found, seeding via `golden init`...");
+            if !json {
+                println!("• no collections found, seeding via `golden init`...");
+            }
             return crate::commands::init::execute();
         }
-        println!("✗ no collections found under collections/ (.golden/, .retriever/).");
-        println!("  fix: run `golden init` (or `golden doctor --fix`).");
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "ok": false,
+                    "problems": 1,
+                    "warnings": 0,
+                    "collections": [],
+                    "fix": "run `golden init` (or `golden doctor --fix`)",
+                })
+            );
+        } else {
+            println!("✗ no collections found under collections/ (.golden/, .retriever/).");
+            println!("  fix: run `golden init` (or `golden doctor --fix`).");
+        }
         return 1;
     }
-    println!("✓ {} collection file(s) discovered", files.len());
 
-    let mut problems = 0usize;
-    let mut warnings = 0usize;
-    for file in &files {
-        let label = file.file_name().and_then(|n| n.to_str()).unwrap_or("?");
-        match load(file) {
-            Err(e) => {
-                println!("✗ {label}: {e}");
-                problems += 1;
-            }
-            Ok(loaded) => {
-                let scopes = resolve(
-                    &loaded.workspace,
-                    &loaded.collections_root,
-                    &loaded.collection.variable,
-                );
-                let unresolved = unresolved_vars(&loaded.collection, scopes.as_map());
-                if unresolved.is_empty() {
-                    println!("✓ {label}: valid; every {{{{var}}}} resolves");
-                } else {
-                    println!(
-                        "⚠ {label}: valid; unresolved vars: {}",
-                        unresolved.join(", ")
+    let findings: Vec<FileFinding> = files
+        .iter()
+        .map(|file| {
+            let label = crate::discovery::file_label(&workspace, file);
+            match load(file) {
+                Err(e) => FileFinding {
+                    file: label,
+                    error: Some(e),
+                    unresolved: Vec::new(),
+                },
+                Ok(loaded) => {
+                    let scopes = resolve(
+                        &loaded.workspace,
+                        &loaded.collections_root,
+                        &loaded.collection.variable,
                     );
-                    warnings += 1;
+                    FileFinding {
+                        file: label,
+                        error: None,
+                        unresolved: unresolved_vars(&loaded.collection, scopes.as_map()),
+                    }
                 }
             }
+        })
+        .collect();
+    let problems = findings.iter().filter(|f| f.error.is_some()).count();
+    let warnings = findings
+        .iter()
+        .filter(|f| f.error.is_none() && !f.unresolved.is_empty())
+        .count();
+
+    if json {
+        let collections: Vec<serde_json::Value> = findings
+            .iter()
+            .map(|finding| {
+                serde_json::json!({
+                    "file": finding.file,
+                    "valid": finding.error.is_none(),
+                    "error": finding.error,
+                    "unresolved": finding.unresolved,
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": problems == 0,
+                "problems": problems,
+                "warnings": warnings,
+                "collections": collections,
+            })
+        );
+        return i32::from(problems > 0);
+    }
+
+    println!("✓ {} collection file(s) discovered", files.len());
+    for finding in &findings {
+        let label = std::path::Path::new(&finding.file)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("?");
+        match &finding.error {
+            Some(e) => println!("✗ {label}: {e}"),
+            None if finding.unresolved.is_empty() => {
+                println!("✓ {label}: valid; every {{{{var}}}} resolves")
+            }
+            None => println!(
+                "⚠ {label}: valid; unresolved vars: {}",
+                finding.unresolved.join(", ")
+            ),
         }
     }
 

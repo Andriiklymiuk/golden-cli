@@ -137,6 +137,7 @@ pub fn send(
     cfg: &HttpConfig,
 ) -> Result<HttpResponse, String> {
     let url = substitute(&req.url.effective(), vars);
+    check_url(&url)?;
     let insecure = cfg.insecure || is_localhost(&url);
 
     let client = client_for(cfg, insecure)?;
@@ -349,6 +350,25 @@ pub fn download_to_file(
         bytes_written: total,
         suggested_filename: suggested,
     })
+}
+
+fn check_url(url: &str) -> Result<(), String> {
+    let Err(problem) = reqwest::Url::parse(url) else {
+        return Ok(());
+    };
+    let unset = crate::subst::placeholders(url);
+    if unset.is_empty() {
+        return Err(format!(
+            "URL `{url}` is not valid ({problem}). It needs a scheme and a host, like https://api.example.com/path"
+        ));
+    }
+    let names = unset
+        .iter()
+        .map(|name| format!("`{name}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let verb = if unset.len() == 1 { "has" } else { "have" };
+    Err(format!("URL `{url}` is not valid: {names} {verb} no value"))
 }
 
 fn is_localhost(url: &str) -> bool {

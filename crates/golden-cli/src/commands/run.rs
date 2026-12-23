@@ -12,7 +12,9 @@ use golden_core::result::{RequestResult, RunResult, Totals};
 use golden_core::runner::{run_with_events, run_with_options, RequestEventHandler};
 
 use crate::cli::{ReporterKind, RunArgs};
-use crate::discovery::{discover, env_paths, expand_paths};
+use crate::discovery::{
+    discover, env_paths, expand_paths, file_label, missing_paths, report_no_collections,
+};
 use crate::exit::{code_for_result, FATAL};
 use crate::filter::{prune_collection, retain_ids, Filter};
 use crate::load::{load, Loaded};
@@ -26,6 +28,7 @@ struct RunContext<'a> {
     cfg: HttpConfig,
     data: Vec<HashMap<String, String>>,
     only_failed: Option<HashMap<String, HashSet<String>>>,
+    env_warned: std::cell::Cell<bool>,
 }
 
 /// Execute the run command. Returns the process exit code.
@@ -68,8 +71,11 @@ pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
     }
 
     if files.is_empty() {
-        eprintln!("golden: no collections found");
+        report_no_collections(&workspace, &args.paths);
         return FATAL;
+    }
+    for path in missing_paths(&workspace, &args.paths) {
+        eprintln!("golden: warning: '{path}' does not exist, skipping it");
     }
 
     let filter = match Filter::new(args.filter.as_deref()) {
@@ -111,6 +117,7 @@ pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
         cfg,
         data,
         only_failed,
+        env_warned: std::cell::Cell::new(false),
     };
 
     // json-stream owns the whole output stream (NDJSON), so it cannot be
@@ -130,11 +137,28 @@ pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
     };
     match outcome {
         Ok(result) => {
+            if result.totals.requests == 0 && context.filter.is_set() {
+                warn_nothing_matched(args);
+            }
             state::record_last_run(&context.workspace, &result);
             code_for_result(&result)
         }
         Err(code) => code,
     }
+}
+
+fn warn_nothing_matched(args: &RunArgs) {
+    let mut given = Vec::new();
+    if let Some(glob) = &args.filter {
+        given.push(format!("--filter '{glob}'"));
+    }
+    if !args.method.is_empty() {
+        given.push(format!("--method {}", args.method.join(",")));
+    }
+    eprintln!(
+        "golden: warning: {} matched no request, so nothing ran. `golden list` shows every name; a glob with `/` matches the folder path, like 'Users/*'.",
+        given.join(" with ")
+    );
 }
 
 /// A machine reader still gets a well-formed, empty report when nothing ran.
@@ -160,11 +184,6 @@ fn report_empty_run(args: &RunArgs) -> i32 {
             FATAL
         }
     }
-}
-
-fn file_label(workspace: &Path, file: &Path) -> String {
-    let shown = file.strip_prefix(workspace).unwrap_or(file);
-    shown.to_string_lossy().replace('\\', "/")
 }
 
 fn execute_collected(context: &RunContext<'_>, files: &[PathBuf]) -> Result<RunResult, i32> {
@@ -351,7 +370,10 @@ fn run_one(
         &loaded.collection.variable,
     );
     if let Some(env_sel) = context.args.env.as_deref() {
-        apply_env_override(&loaded.workspace, env_sel, &mut scopes);
+        let found = apply_env_override(&loaded.workspace, env_sel, &mut scopes);
+        if !found && !context.env_warned.replace(true) {
+            warn_env_not_found(&loaded.workspace, env_sel);
+        }
     }
 
     let iterations = context.args.iterations;
@@ -383,7 +405,34 @@ fn run_one(
 /// Overlay a selected .env (path or name) onto the resolved scopes.
 /// A path that exists is read directly; a bare name resolves to
 /// `<workspace>/.env.<name>`.
-fn apply_env_override(workspace: &Path, sel: &str, scopes: &mut golden_core::env::VarScopes) {
+fn warn_env_not_found(workspace: &Path, selected: &str) {
+    let mut names: Vec<String> = std::fs::read_dir(workspace)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|entry| entry.file_name().into_string().ok())
+                .filter_map(|file| file.strip_prefix(".env.").map(str::to_string))
+                .filter(|name| !name.is_empty() && name != "example")
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    let known = if names.is_empty() {
+        format!("There is no .env.<name> file in {}.", workspace.display())
+    } else {
+        format!("Found here: {}.", names.join(", "))
+    };
+    eprintln!(
+        "golden: warning: --env '{selected}' was not found (looked for that path and for {}), so the run uses the default variables. {known}",
+        workspace.join(format!(".env.{selected}")).display()
+    );
+}
+
+fn apply_env_override(
+    workspace: &Path,
+    sel: &str,
+    scopes: &mut golden_core::env::VarScopes,
+) -> bool {
     let candidate = {
         let direct = Path::new(sel);
         if direct.is_file() {
@@ -392,13 +441,15 @@ fn apply_env_override(workspace: &Path, sel: &str, scopes: &mut golden_core::env
             workspace.join(format!(".env.{sel}"))
         }
     };
-    if let Ok(content) = std::fs::read_to_string(&candidate) {
-        for (k, v) in golden_core::env::parse_env(&content) {
-            if !v.is_empty() {
-                scopes.set(k, v);
-            }
+    let Ok(content) = std::fs::read_to_string(&candidate) else {
+        return false;
+    };
+    for (k, v) in golden_core::env::parse_env(&content) {
+        if !v.is_empty() {
+            scopes.set(k, v);
         }
     }
+    true
 }
 
 fn accumulate_result(into: &mut RunResult, mut from: RunResult) {
