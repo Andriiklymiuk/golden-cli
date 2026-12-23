@@ -1048,7 +1048,7 @@ dependencies = [
 
 [[package]]
 name = "golden-cli"
-version = "2.2.4"
+version = "2.2.5"
 dependencies = [
  "arboard",
  "assert_cmd",
