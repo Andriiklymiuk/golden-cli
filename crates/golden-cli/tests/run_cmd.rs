@@ -573,3 +573,41 @@ fn failed_flag_with_nothing_to_run_still_writes_a_machine_report() {
     let done: serde_json::Value = serde_json::from_str(&last_line).unwrap();
     assert_eq!(done["type"], "done");
 }
+
+#[test]
+fn failed_flag_remembers_each_file_from_its_own_last_run() {
+    let server = MockServer::start();
+    let ws = failing_workspace(&server);
+    let passing = format!(
+        r#"{{"info":{{"name":"Fine"}},"item":[
+            {{"name":"ping","request":{{"method":"GET","url":"{}/ok"}}}}
+        ]}}"#,
+        server.base_url()
+    );
+    write(ws.path(), "collections/fine.json", &passing);
+
+    golden_in(&ws)
+        .args(["run", "collections/shop.json"])
+        .assert()
+        .code(1);
+    golden_in(&ws)
+        .args(["run", "collections/fine.json"])
+        .assert()
+        .success();
+
+    let report = json_report(&ws, &["run", "--failed", "--reporter", "json"]);
+    assert_eq!(report["totals"]["requests"], 1);
+    assert_eq!(report["collections"][0]["file"], "collections/shop.json");
+
+    let only_fine = json_report(
+        &ws,
+        &[
+            "run",
+            "collections/fine.json",
+            "--failed",
+            "--reporter",
+            "json",
+        ],
+    );
+    assert_eq!(only_fine["totals"]["requests"], 0);
+}

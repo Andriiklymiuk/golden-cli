@@ -69,7 +69,14 @@ pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
         expand_paths(&workspace, &args.paths)
     };
     if let Some(failed) = &only_failed {
+        let found_any = !files.is_empty();
         files.retain(|file| failed.contains_key(&file_label(&workspace, file)));
+        if found_any && files.is_empty() {
+            eprintln!(
+                "golden: nothing failed the last time these collections ran. Nothing to run again."
+            );
+            return report_empty_run(args);
+        }
     }
 
     if files.is_empty() {
@@ -152,7 +159,11 @@ pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
             if result.totals.requests == 0 && context.filter.is_set() {
                 warn_nothing_matched(args);
             }
-            state::record_last_run(&context.workspace, &result);
+            let files_run: Vec<String> = files
+                .iter()
+                .map(|file| file_label(&context.workspace, file))
+                .collect();
+            state::record_last_run(&context.workspace, &files_run, &result);
             code_for_result(&result)
         }
         Err(code) => code,

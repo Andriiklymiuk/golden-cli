@@ -44,12 +44,17 @@ fn last_run_path(workspace: &Path) -> Option<PathBuf> {
     )
 }
 
-/// Write errors are ignored: a run still counts when its state cannot be saved.
-pub fn record_last_run(workspace: &Path, result: &RunResult) {
+/// Only the files of this run are replaced, so running one file does not forget the failures of another.
+pub fn record_last_run(workspace: &Path, files_run: &[String], result: &RunResult) {
     let Some(path) = last_run_path(workspace) else {
         return;
     };
-    let mut failed = Vec::new();
+    let mut failed: Vec<FailedRequest> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<LastRun>(&text).ok())
+        .map(|last| last.failed)
+        .unwrap_or_default();
+    failed.retain(|entry| !files_run.contains(&entry.file));
     for collection in &result.collections {
         let Some(file) = &collection.file else {
             continue;

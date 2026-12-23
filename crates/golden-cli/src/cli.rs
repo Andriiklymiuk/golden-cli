@@ -186,7 +186,7 @@ pub struct RunArgs {
     #[arg(short = 'd', long, value_name = "FILE")]
     pub data: Option<String>,
 
-    /// Run only the requests that failed in the last run from this folder.
+    /// Run only the requests that failed the last time they ran from this folder.
     #[arg(long)]
     pub failed: bool,
 
