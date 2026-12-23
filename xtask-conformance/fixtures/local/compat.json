@@ -1,0 +1,1079 @@
+{
+ "info": {
+  "name": "Local compatibility",
+  "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+ },
+ "item": [
+  {
+   "name": "status text",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('status OK', () => pm.response.to.have.status('OK'));",
+       "pm.test('status prop', () => pm.expect(pm.response.status).to.eql('OK'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "response props",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('responseSize', () => pm.expect(pm.response.responseSize).to.be.above(0));",
+       "pm.test('headers.get', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('json'));",
+       "pm.test('headers.has', () => pm.expect(pm.response.headers.has('content-type')).to.be.true);",
+       "pm.test('responseTime', () => pm.expect(pm.response.responseTime).to.be.a('number'));",
+       "pm.test('to.be.json', () => pm.response.to.be.json);",
+       "pm.test('to.have.jsonBody path', () => pm.response.to.have.jsonBody('method'));",
+       "pm.test('to.be.withBody', () => pm.response.to.be.withBody);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "set non-string",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.environment.set('num', 5); pm.environment.set('obj', {a:1}); pm.environment.set('flag', true);",
+       "pm.test('num', () => pm.expect(pm.environment.get('num')).to.eql(5));",
+       "pm.test('obj', () => pm.expect(pm.environment.get('obj')).to.eql({a:1}));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "non-string persisted",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo?n={{num}}"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('num subst', () => pm.expect(pm.response.json().query.n).to.eql('5'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "prerequest mutates request",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo",
+    "header": [
+     {
+      "key": "X-Up",
+      "value": "1"
+     }
+    ]
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "const j = pm.response.json();",
+       "pm.test('header added', () => pm.expect(j.headers['x-added']).to.eql('yes'));",
+       "pm.test('header upserted', () => pm.expect(j.headers['x-up']).to.eql('2'));"
+      ]
+     }
+    },
+    {
+     "listen": "prerequest",
+     "script": {
+      "exec": [
+       "pm.request.headers.add({key:'X-Added', value:'yes'});",
+       "pm.request.headers.upsert({key:'X-Up', value:'2'});"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "prerequest mutates body",
+   "request": {
+    "method": "POST",
+    "url": "{{baseUrl}}/echo",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "body": {
+     "mode": "raw",
+     "raw": "{\"a\":1}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('body replaced', () => pm.expect(pm.response.json().body).to.eql('{\"a\":2}'));"
+      ]
+     }
+    },
+    {
+     "listen": "prerequest",
+     "script": {
+      "exec": [
+       "pm.request.body.raw = '{\"a\":2}';"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "cookie set",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/cookie/set"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('cookie visible', () => pm.expect(pm.cookies.get('sid')).to.eql('abc123'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "cookie jar persists",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('cookie sent', () => pm.expect(pm.response.json().headers.cookie).to.include('sid=abc123'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "redirect followed",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/redirect"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('followed', () => pm.expect(pm.response.json().path).to.eql('/echo'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "path variables",
+   "request": {
+    "method": "GET",
+    "url": {
+     "raw": "{{baseUrl}}/users/:id",
+     "host": [
+      "{{baseUrl}}"
+     ],
+     "path": [
+      "users",
+      ":id"
+     ],
+     "variable": [
+      {
+       "key": "id",
+       "value": "42"
+      }
+     ]
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('path var', () => pm.expect(pm.response.json().id).to.eql(42));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "query disabled",
+   "request": {
+    "method": "GET",
+    "url": {
+     "raw": "{{baseUrl}}/echo?a=1&b=2",
+     "host": [
+      "{{baseUrl}}"
+     ],
+     "path": [
+      "echo"
+     ],
+     "query": [
+      {
+       "key": "a",
+       "value": "1"
+      },
+      {
+       "key": "b",
+       "value": "2",
+       "disabled": true
+      }
+     ]
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "const q = pm.response.json().query;",
+       "pm.test('enabled kept', () => pm.expect(q.a).to.eql('1'));",
+       "pm.test('disabled dropped', () => pm.expect(q.b).to.be.undefined);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "dynamic vars",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo?g={{$guid}}&i={{$randomInt}}&t={{$isoTimestamp}}&f={{$randomFirstName}}"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "const q = pm.response.json().query;",
+       "pm.test('guid', () => pm.expect(q.g).to.match(/^[0-9a-f-]{36}$/));",
+       "pm.test('randomInt', () => pm.expect(Number(q.i)).to.be.within(0,1000));",
+       "pm.test('isoTimestamp', () => pm.expect(q.t).to.match(/^\\d{4}-/));",
+       "pm.test('randomFirstName', () => pm.expect(q.f).to.not.include('{{'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "replaceIn dynamic",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('replaceIn', () => pm.expect(pm.variables.replaceIn('{{$randomInt}}')).to.match(/^\\d+$/));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "async test + promise",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('async', async () => { const v = await Promise.resolve(3); pm.expect(v).to.eql(3); });"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "setTimeout",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "let done = false; setTimeout(() => { done = true; pm.test('timer fired', () => pm.expect(done).to.be.true); }, 10);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "sendRequest callback",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.sendRequest(pm.variables.get('baseUrl') + '/users/7', (err, res) => { pm.test('nested response', () => { pm.expect(err).to.be.null; pm.expect(res.code).to.eql(200); pm.expect(res.json().id).to.eql(7); }); });"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "sendRequest object body",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.sendRequest({ url: pm.variables.get('baseUrl') + '/echo', method: 'POST', header: {'Content-Type':'application/json'}, body: { mode: 'raw', raw: JSON.stringify({z:1}) } }, (err, res) => { pm.test('nested body', () => pm.expect(res.json().body).to.eql('{\"z\":1}')); pm.test('nested headers', () => pm.expect(res.headers.get('content-type')).to.include('json')); });"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "require crypto-js",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "const C = require('crypto-js');",
+       "pm.test('sha256', () => pm.expect(C.SHA256('a').toString()).to.eql('ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb'));",
+       "pm.test('hmac', () => pm.expect(C.HmacSHA256('a','k').toString(C.enc.Hex)).to.have.length(64));",
+       "pm.test('md5', () => pm.expect(C.MD5('a').toString()).to.eql('0cc175b9c0f1b6a831c399e269772661'));",
+       "pm.test('base64 enc', () => pm.expect(C.enc.Base64.stringify(C.enc.Utf8.parse('hi'))).to.eql('aGk='));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "require ajv",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "const Ajv = require('ajv');",
+       "pm.test('ajv', () => { const v = new Ajv().compile({type:'object', required:['method']}); pm.expect(v(pm.response.json())).to.be.true; });"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "tv4",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('tv4', () => pm.expect(tv4.validate(pm.response.json(), {type:'object'})).to.be.true);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "legacy globals",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "tests['legacy status'] = responseCode.code === 200;",
+       "pm.test('responseBody', () => pm.expect(JSON.parse(responseBody).method).to.eql('GET'));",
+       "pm.test('responseTime global', () => pm.expect(responseTime).to.be.a('number'));",
+       "pm.test('responseHeaders', () => pm.expect(postman.getResponseHeader('Content-Type')).to.include('json'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "pm.response.to negations",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('not error', () => pm.response.to.not.be.error);",
+       "pm.test('not have status', () => pm.response.to.not.have.status(500));",
+       "pm.test('oneOf', () => pm.expect(pm.response.code).to.be.oneOf([200,201]));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "pm.request access",
+   "request": {
+    "method": "POST",
+    "url": "{{baseUrl}}/echo",
+    "header": [
+     {
+      "key": "X-A",
+      "value": "1"
+     }
+    ],
+    "body": {
+     "mode": "raw",
+     "raw": "{\"k\":1}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('url toString', () => pm.expect(pm.request.url.toString()).to.include('/echo'));",
+       "pm.test('method', () => pm.expect(pm.request.method).to.eql('POST'));",
+       "pm.test('req header get', () => pm.expect(pm.request.headers.get('X-A')).to.eql('1'));",
+       "pm.test('body raw', () => pm.expect(pm.request.body.raw).to.eql('{\"k\":1}'));",
+       "pm.test('url path', () => pm.expect(pm.request.url.getPath()).to.eql('/echo'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "info",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('requestName', () => pm.expect(pm.info.requestName).to.eql('info'));",
+       "pm.test('eventName', () => pm.expect(pm.info.eventName).to.eql('test'));",
+       "pm.test('iteration', () => pm.expect(pm.info.iteration).to.eql(0));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "formdata",
+   "request": {
+    "method": "POST",
+    "url": "{{baseUrl}}/echo",
+    "body": {
+     "mode": "formdata",
+     "formdata": [
+      {
+       "key": "a",
+       "value": "1",
+       "type": "text"
+      }
+     ]
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('multipart', () => pm.expect(pm.response.json().headers['content-type']).to.include('multipart/form-data'));",
+       "pm.test('field', () => pm.expect(pm.response.json().body).to.include('name=\"a\"'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "graphql",
+   "request": {
+    "method": "POST",
+    "url": "{{baseUrl}}/echo",
+    "body": {
+     "mode": "graphql",
+     "graphql": {
+      "query": "{ me { id } }",
+      "variables": "{\"id\":1}"
+     }
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "const b = JSON.parse(pm.response.json().body);",
+       "pm.test('gql query', () => pm.expect(b.query).to.include('me'));",
+       "pm.test('gql vars', () => pm.expect(b.variables).to.eql({id:1}));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "raw json language sets content-type",
+   "request": {
+    "method": "POST",
+    "url": "{{baseUrl}}/echo",
+    "body": {
+     "mode": "raw",
+     "raw": "{\"a\":1}",
+     "options": {
+      "raw": {
+       "language": "json"
+      }
+     }
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('ct json', () => pm.expect(pm.response.json().headers['content-type']).to.include('application/json'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "auth basic",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo",
+    "auth": {
+     "type": "basic",
+     "basic": [
+      {
+       "key": "username",
+       "value": "u"
+      },
+      {
+       "key": "password",
+       "value": "p"
+      }
+     ]
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('basic', () => pm.expect(pm.response.json().headers.authorization).to.eql('Basic dTpw'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "auth apikey query",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo",
+    "auth": {
+     "type": "apikey",
+     "apikey": [
+      {
+       "key": "key",
+       "value": "k"
+      },
+      {
+       "key": "value",
+       "value": "v"
+      },
+      {
+       "key": "in",
+       "value": "query"
+      }
+     ]
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('apikey', () => pm.expect(pm.response.json().query.k).to.eql('v'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "setNextRequest skip",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.execution.setNextRequest('after skip');"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "SKIPPED",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('should not run', () => pm.expect(true).to.be.false);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "after skip",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('landed', () => pm.expect(true).to.be.true);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "execution location",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('location', () => pm.expect(pm.execution.location.current).to.eql('execution location'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "user-agent + default headers",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "const h = pm.response.json().headers;",
+       "pm.test('has UA', () => pm.expect(h['user-agent']).to.be.a('string'));",
+       "pm.test('accept */*', () => pm.expect(h['accept']).to.eql('*/*'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "console objects",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "console.log('obj', {a:1}, [1,2]); console.warn('w'); pm.test('ok', () => {});"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "require uuid/util/atob",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "const uuid = require('uuid');",
+       "pm.test('uuid v4', () => pm.expect(uuid.v4()).to.have.length(36));",
+       "pm.test('require atob', () => pm.expect(require('atob')('aGk=')).to.eql('hi'));",
+       "pm.test('require chai', () => pm.expect(require('chai').expect).to.be.a('function'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "pm.visualizer + pm.vault no crash",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.visualizer && pm.visualizer.set('<b>x</b>', {});",
+       "pm.test('alive', () => {});"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "skipped test",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test.skip('not run', () => { throw new Error('x'); });",
+       "pm.test('runs', () => pm.expect(1).to.eql(1));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "schema",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('schema ok', () => pm.response.to.have.jsonSchema({type:'object', required:['method'], properties:{method:{type:'string'}}}));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "encoders",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('encodeURIComponent', () => pm.expect(encodeURIComponent('a b')).to.eql('a%20b'));",
+       "pm.test('btoa', () => pm.expect(btoa('hi')).to.eql('aGk='));",
+       "pm.test('Buffer', () => pm.expect(Buffer.from('hi').toString('base64')).to.eql('aGk='));",
+       "pm.test('Buffer back', () => pm.expect(Buffer.from('aGk=', 'base64').toString()).to.eql('hi'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "scopes",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.globals.set('g', '1'); pm.collectionVariables.set('c', '2'); pm.environment.set('e', '3'); pm.variables.set('l', '4');",
+       "pm.test('has', () => pm.expect(pm.globals.has('g')).to.be.true);",
+       "pm.test('toObject', () => pm.expect(pm.environment.toObject()).to.have.property('e'));",
+       "pm.environment.unset('e'); pm.test('unset', () => pm.expect(pm.environment.has('e')).to.be.false);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "form body",
+   "request": {
+    "method": "POST",
+    "url": "{{baseUrl}}/echo",
+    "body": {
+     "mode": "urlencoded",
+     "urlencoded": [
+      {
+       "key": "a",
+       "value": "1"
+      },
+      {
+       "key": "b",
+       "value": "xy"
+      }
+     ]
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('form fields', () => pm.expect(pm.response.json().body).to.eql('a=1&b=xy'));",
+       "pm.test('form type', () => pm.expect(pm.response.json().headers['content-type']).to.include('x-www-form-urlencoded'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "prerequest test counts",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('after', () => pm.expect(pm.response.code).to.eql(200));"
+      ]
+     }
+    },
+    {
+     "listen": "prerequest",
+     "script": {
+      "exec": [
+       "pm.test('before', () => pm.expect(pm.request.method).to.eql('GET'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "prerequest sets query and method",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "const j = pm.response.json();",
+       "pm.test('query added', () => pm.expect(j.query.added).to.eql('1'));",
+       "pm.test('method changed', () => pm.expect(j.method).to.eql('PUT'));"
+      ]
+     }
+    },
+    {
+     "listen": "prerequest",
+     "script": {
+      "exec": [
+       "pm.request.addQueryParams('added=1');",
+       "pm.request.method = 'PUT';"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "header keeps late variable",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo",
+    "header": [
+     {
+      "key": "X-Token",
+      "value": "{{lateToken}}"
+     }
+    ]
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('late value', () => pm.expect(pm.response.json().headers['x-token']).to.eql('fresh'));",
+       "pm.test('extra', () => pm.expect(pm.response.json().headers['x-extra']).to.eql('1'));"
+      ]
+     }
+    },
+    {
+     "listen": "prerequest",
+     "script": {
+      "exec": [
+       "pm.variables.set('lateToken', 'fresh');",
+       "pm.request.headers.add({ key: 'X-Extra', value: '1' });"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "legacy tests object",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "tests['status is 200'] = responseCode.code === 200;",
+       "tests['body has method'] = responseBody.indexOf('method') > 0;"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "typed variable survives requests",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/echo"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('number', () => pm.expect(pm.environment.get('num')).to.eql(5));",
+       "pm.test('object', () => pm.expect(pm.environment.get('obj').a).to.eql(1));",
+       "pm.test('flag', () => pm.expect(pm.environment.get('flag')).to.eql(true));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "status helpers",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/created"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('created text', () => pm.response.to.have.status('Created'));",
+       "pm.test('created code', () => pm.response.to.have.status(201));",
+       "pm.test('success class', () => pm.response.to.be.success);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "not found is expected",
+   "request": {
+    "method": "GET",
+    "url": "{{baseUrl}}/missing"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "exec": [
+       "pm.test('404', () => pm.response.to.have.status(404));",
+       "pm.test('reason', () => pm.expect(pm.response.status).to.eql('Not Found'));",
+       "pm.test('client error', () => pm.response.to.be.clientError);"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

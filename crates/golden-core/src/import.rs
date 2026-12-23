@@ -118,6 +118,7 @@ pub fn curl_to_collection(command: &str, name: &str) -> Result<Collection, Strin
         url: crate::model::Url::Raw(url),
         header: headers,
         body: body.map(|raw| crate::model::Body {
+            options: None,
             mode: "raw".into(),
             raw: Some(serde_json::Value::String(raw)),
             graphql: None,

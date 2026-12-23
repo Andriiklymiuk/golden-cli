@@ -42,6 +42,8 @@ pub struct RequestResult {
     /// `console.*` lines the request's scripts printed, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub logs: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skipped: bool,
 }
 
 impl RequestResult {
@@ -50,7 +52,7 @@ impl RequestResult {
     pub fn request_failed(&self) -> bool {
         self.error.is_some()
             || match self.status {
-                None => true,
+                None => !self.skipped,
                 Some(status) => status >= 400 && self.assertions.is_empty(),
             }
     }
@@ -61,6 +63,8 @@ pub struct Assertion {
     pub name: String,
     pub passed: bool,
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skipped: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

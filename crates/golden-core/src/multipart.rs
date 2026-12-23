@@ -84,6 +84,7 @@ mod tests {
 
     fn formdata_body(file_path: &str) -> Body {
         Body {
+            options: None,
             mode: "formdata".into(),
             raw: None,
             graphql: None,

@@ -25,7 +25,42 @@ struct RunUnit<'a> {
     pre: Vec<String>,
     post: Vec<String>,
     path: Vec<usize>,
+    folders: Vec<String>,
     auth: Option<&'a serde_json::Value>,
+}
+
+/// `typed` holds the JSON of values a script stored as a non-string, so `get` returns that type.
+#[derive(Default)]
+struct LiveVars {
+    text: HashMap<String, String>,
+    typed: HashMap<String, String>,
+}
+
+struct Step<'a> {
+    unit: &'a RunUnit<'a>,
+    collection_name: &'a str,
+    pre: &'a [String],
+    post: &'a [String],
+    iteration: u32,
+    iteration_count: u32,
+    data_row: &'a HashMap<String, String>,
+}
+
+impl Step<'_> {
+    fn script_view(&self, request: &Request, live: &LiveVars, cfg: &HttpConfig) -> RequestView {
+        let mut view = RequestView::from_request(request, &live.text);
+        view.name = self.unit.item.name.clone();
+        view.iteration = self.iteration;
+        view.iteration_count = self.iteration_count;
+        view.data = self.data_row.clone();
+        view.typed_vars = live.typed.clone();
+        view.cookies = cfg.cookies_for(&view.url);
+        view.location = std::iter::once(self.collection_name.to_string())
+            .chain(self.unit.folders.iter().cloned())
+            .chain(std::iter::once(view.name.clone()))
+            .collect();
+        view
+    }
 }
 
 /// Read a collection-level script. Postman stores the top-level `event` array in
@@ -47,6 +82,7 @@ fn collect_units<'a>(
     folder_pre: &[String],
     folder_test: &[String],
     prefix: &[usize],
+    folders: &[String],
     inherited_auth: Option<&'a serde_json::Value>,
     out: &mut Vec<RunUnit<'a>>,
 ) {
@@ -63,7 +99,9 @@ fn collect_units<'a>(
                 ft.push(s);
             }
             let auth = crate::auth::resolve(item.extra.get("auth"), inherited_auth);
-            collect_units(children, &fp, &ft, &path, auth, out);
+            let mut inner_folders = folders.to_vec();
+            inner_folders.push(item.name.clone());
+            collect_units(children, &fp, &ft, &path, &inner_folders, auth, out);
         } else if let Some(request) = &item.request {
             let mut pre = folder_pre.to_vec();
             if let Some(s) = script_for(item, "prerequest") {
@@ -80,6 +118,7 @@ fn collect_units<'a>(
                 pre,
                 post,
                 path,
+                folders: folders.to_vec(),
                 auth: crate::auth::resolve(request.auth.as_ref(), inherited_auth),
             });
         }
@@ -245,6 +284,7 @@ fn run_inner(
         &[],
         &[],
         &[],
+        &[],
         crate::auth::resolve(coll.extra.get("auth"), None),
         &mut units,
     );
@@ -261,11 +301,14 @@ fn run_inner(
             index: i + 1,
             requests: Vec::new(),
         };
-        let mut live: HashMap<String, String> = scopes.as_map().clone();
+        let mut live = LiveVars {
+            text: scopes.as_map().clone(),
+            typed: HashMap::new(),
+        };
         let empty_row = HashMap::new();
         let data_row = data.get(i as usize).unwrap_or(&empty_row);
         for (k, v) in data_row {
-            live.insert(k.clone(), v.clone());
+            live.text.insert(k.clone(), v.clone());
         }
 
         // Cursor (not a plain for-loop) so setNextRequest can jump/stop. The step
@@ -293,19 +336,16 @@ fn run_inner(
             if let Some(s) = &coll_test {
                 post.push(s.clone());
             }
-            let (rr, next, _resp, _sent) = run_one(
-                &engine,
-                unit.item,
-                unit.request,
-                unit.auth,
-                &pre,
-                &post,
-                i,
-                iters,
+            let step = Step {
+                unit,
+                collection_name: &coll.info.name,
+                pre: &pre,
+                post: &post,
+                iteration: i,
+                iteration_count: iters,
                 data_row,
-                &mut live,
-                cfg,
-            );
+            };
+            let (rr, next, _resp, _sent) = run_one(&engine, &step, &mut live, cfg);
             totals.requests += 1;
             if let Some(cb) = on_request.as_deref_mut() {
                 cb(&rr, iter.index, totals.requests);
@@ -383,6 +423,7 @@ pub fn authed_request(
         &[],
         &[],
         &[],
+        &[],
         crate::auth::resolve(coll.extra.get("auth"), None),
         &mut units,
     );
@@ -409,6 +450,7 @@ pub fn run_single(
         &[],
         &[],
         &[],
+        &[],
         crate::auth::resolve(coll.extra.get("auth"), None),
         &mut units,
     );
@@ -417,6 +459,7 @@ pub fn run_single(
         return SingleOutcome {
             response: None,
             result: RequestResult {
+                skipped: false,
                 logs: Vec::new(),
                 name: String::new(),
                 method: String::new(),
@@ -430,7 +473,10 @@ pub fn run_single(
         };
     };
 
-    let mut live: HashMap<String, String> = scopes.as_map().clone();
+    let mut live = LiveVars {
+        text: scopes.as_map().clone(),
+        typed: HashMap::new(),
+    };
     let mut pre = Vec::new();
     if let Some(s) = &coll_pre {
         pre.push(s.clone());
@@ -442,19 +488,16 @@ pub fn run_single(
     }
 
     let empty_row = HashMap::new();
-    let (result, _next, response, sent_headers) = run_one(
-        &engine,
-        unit.item,
-        unit.request,
-        unit.auth,
-        &pre,
-        &post,
-        0,
-        1,
-        &empty_row,
-        &mut live,
-        cfg,
-    );
+    let step = Step {
+        unit,
+        collection_name: &coll.info.name,
+        pre: &pre,
+        post: &post,
+        iteration: 0,
+        iteration_count: 1,
+        data_row: &empty_row,
+    };
+    let (result, _next, response, sent_headers) = run_one(&engine, &step, &mut live, cfg);
     SingleOutcome {
         response,
         result,
@@ -462,76 +505,92 @@ pub fn run_single(
     }
 }
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn run_one(
-    engine: &RquickJsEngine,
-    item: &Item,
-    request: &Request,
-    auth: Option<&serde_json::Value>,
-    pre: &[String],
-    post: &[String],
-    iteration: u32,
-    iteration_count: u32,
-    data_row: &HashMap<String, String>,
-    live: &mut HashMap<String, String>,
-    cfg: &HttpConfig,
-) -> (
+type StepOutcome = (
     RequestResult,
     Option<Option<String>>,
     Option<crate::http::HttpResponse>,
     Vec<(String, String)>,
-) {
-    let name = item.name.clone();
-    let mut next_request = None;
+);
 
-    let mut pre_assertions = Vec::new();
+fn run_one(
+    engine: &RquickJsEngine,
+    step: &Step<'_>,
+    live: &mut LiveVars,
+    cfg: &HttpConfig,
+) -> StepOutcome {
+    let name = step.unit.item.name.clone();
+    let mut next_request = None;
+    let mut reshaped: Option<Request> = None;
+    let mut skipped = false;
+
+    let mut assertions = Vec::new();
     let mut logs: Vec<String> = Vec::new();
-    for src in pre {
-        let mut view = RequestView::from_request(request, live);
-        view.name = name.clone();
-        view.iteration = iteration;
-        view.iteration_count = iteration_count;
-        view.data = data_row.clone();
-        let outcome = engine.run_script(src, live, &view, None, cfg);
+    for src in step.pre {
+        let current = reshaped.as_ref().unwrap_or(step.unit.request);
+        let view = step.script_view(current, live, cfg);
+        let outcome = engine.run_script(src, &live.text, &view, None, cfg);
         apply_mutations(live, &outcome.mutations);
         logs.extend(outcome.logs.iter().cloned());
-        pre_assertions.extend(outcome.assertions);
+        assertions.extend(outcome.assertions);
         if outcome.next_request.is_some() {
             next_request = outcome.next_request;
         }
+        skipped |= outcome.skip_request;
         if let Some(err) = &outcome.error {
             let rr = RequestResult {
+                skipped: false,
                 logs: logs.clone(),
                 name,
-                method: request.method.clone(),
-                url: crate::subst::substitute(request.url.raw(), live),
+                method: current.method.clone(),
+                url: crate::subst::substitute(&current.url.effective(), &live.text),
                 status: None,
                 time_ms: 0,
-                assertions: pre_assertions,
+                assertions,
                 error: Some(format!("pre-request script error: {err}")),
             };
             return (rr, next_request, None, Vec::new());
         }
+        if let Some(patch) = &outcome.request_patch {
+            let mut changed = current.clone();
+            patch.apply(&mut changed);
+            reshaped = Some(changed);
+        }
     }
 
-    let authed = crate::auth::apply(request, auth, live);
+    let prepared = reshaped.as_ref().unwrap_or(step.unit.request);
+    let authed = crate::auth::apply(prepared, step.unit.auth, &live.text);
     let request = &authed;
-    let url = crate::subst::substitute(request.url.raw(), live);
+    let url = crate::subst::substitute(&request.url.effective(), &live.text);
+    if skipped {
+        let rr = RequestResult {
+            skipped: true,
+            logs,
+            name,
+            method: request.method.clone(),
+            url,
+            status: None,
+            time_ms: 0,
+            assertions,
+            error: None,
+        };
+        return (rr, next_request, None, Vec::new());
+    }
     let sent_headers: Vec<(String, String)> = request
         .header
         .iter()
         .filter(|h| !h.disabled)
         .map(|h| {
             (
-                crate::subst::substitute(&h.key, live),
-                crate::subst::substitute(&h.value, live),
+                crate::subst::substitute(&h.key, &live.text),
+                crate::subst::substitute(&h.value, &live.text),
             )
         })
         .collect();
-    let resp = match send(request, live, cfg) {
+    let resp = match send(request, &live.text, cfg) {
         Ok(r) => r,
         Err(e) => {
             let rr = RequestResult {
+                skipped: false,
                 logs: logs.clone(),
                 name,
                 method: request.method.clone(),
@@ -545,22 +604,17 @@ fn run_one(
         }
     };
 
-    let mut assertions = Vec::new();
     let mut script_error = None;
-    for src in post {
-        let mut view = RequestView::from_request(request, live);
-        view.name = name.clone();
-        view.iteration = iteration;
-        view.iteration_count = iteration_count;
-        view.data = data_row.clone();
+    for src in step.post {
+        let view = step.script_view(request, live, cfg);
         let response = ResponseView {
             code: resp.status,
-            status_text: String::new(),
+            status_text: crate::http::reason_phrase(resp.status).to_string(),
             headers: resp.headers.clone(),
             body: String::from_utf8_lossy(&resp.body).to_string(),
             time_ms: resp.time_ms,
         };
-        let outcome = engine.run_script(src, live, &view, Some(&response), cfg);
+        let outcome = engine.run_script(src, &live.text, &view, Some(&response), cfg);
         apply_mutations(live, &outcome.mutations);
         logs.extend(outcome.logs.iter().cloned());
         assertions.extend(outcome.assertions);
@@ -573,6 +627,7 @@ fn run_one(
     }
 
     let rr = RequestResult {
+        skipped: false,
         logs,
         name,
         method: request.method.clone(),
@@ -587,15 +642,22 @@ fn run_one(
 
 /// Apply scope mutations to the live variable set (chaining). All scopes fold
 /// into the same active map for substitution; see precedence note (Task 11).
-fn apply_mutations(live: &mut HashMap<String, String>, ops: &[crate::sandbox::ScopeOp]) {
+fn apply_mutations(live: &mut LiveVars, ops: &[crate::sandbox::ScopeOp]) {
     use crate::sandbox::ScopeOp;
     for op in ops {
         match op {
-            ScopeOp::Set { key, value, .. } => {
-                live.insert(key.clone(), value.clone());
+            ScopeOp::Set {
+                key, value, json, ..
+            } => {
+                live.text.insert(key.clone(), value.clone());
+                match json {
+                    Some(json) => live.typed.insert(key.clone(), json.clone()),
+                    None => live.typed.remove(key),
+                };
             }
             ScopeOp::Unset { key, .. } => {
-                live.remove(key);
+                live.text.remove(key);
+                live.typed.remove(key);
             }
         }
     }

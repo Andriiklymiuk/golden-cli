@@ -31,6 +31,36 @@ impl HttpConfig {
         }
         bound
     }
+
+    pub fn cookies_for(&self, url: &str) -> Vec<(String, String)> {
+        use reqwest::cookie::CookieStore;
+        let Some(jar) = self.session.as_ref().and_then(|s| s.0.cookies.as_ref()) else {
+            return Vec::new();
+        };
+        let Ok(url) = reqwest::Url::parse(url) else {
+            return Vec::new();
+        };
+        let Some(header) = jar.cookies(&url) else {
+            return Vec::new();
+        };
+        header
+            .to_str()
+            .unwrap_or("")
+            .split("; ")
+            .filter_map(|pair| pair.split_once('='))
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect()
+    }
+}
+
+/// Sent unless the request sets its own; some servers refuse a request without one.
+const DEFAULT_USER_AGENT: &str = "golden";
+
+pub fn reason_phrase(status: u16) -> &'static str {
+    reqwest::StatusCode::from_u16(status)
+        .ok()
+        .and_then(|code| code.canonical_reason())
+        .unwrap_or("")
 }
 
 #[derive(Clone)]
@@ -75,6 +105,7 @@ impl std::fmt::Debug for Session {
 
 fn build_client(insecure: bool, cookies: Option<Arc<Jar>>) -> Result<Client, String> {
     let mut builder = Client::builder()
+        .user_agent(DEFAULT_USER_AGENT)
         .redirect(reqwest::redirect::Policy::limited(5))
         .danger_accept_invalid_certs(insecure);
     if let Some(jar) = cookies {
@@ -105,7 +136,7 @@ pub fn send(
     vars: &HashMap<String, String>,
     cfg: &HttpConfig,
 ) -> Result<HttpResponse, String> {
-    let url = substitute(req.url.raw(), vars);
+    let url = substitute(&req.url.effective(), vars);
     let insecure = cfg.insecure || is_localhost(&url);
 
     let client = client_for(cfg, insecure)?;
@@ -125,8 +156,10 @@ pub fn send(
     }
 
     if let Some(b) = &req.body {
-        if b.mode == "urlencoded" && !has_content_type(req, vars) {
-            rb = rb.header("Content-Type", "application/x-www-form-urlencoded");
+        if !has_content_type(req, vars) {
+            if let Some(content_type) = implied_content_type(b) {
+                rb = rb.header("Content-Type", content_type);
+            }
         }
         if b.mode == "formdata" {
             let plan = crate::multipart::plan_form(b, vars)?;
@@ -165,8 +198,12 @@ fn build_body(b: &Body, vars: &HashMap<String, String>) -> Option<String> {
             let query = substitute(&g.query, vars);
             let variables = match &g.variables {
                 Some(v) => {
-                    let raw = substitute(&v.to_string(), vars);
-                    serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null)
+                    let text = match v {
+                        serde_json::Value::String(written_as_text) => written_as_text.clone(),
+                        other => other.to_string(),
+                    };
+                    serde_json::from_str(&substitute(&text, vars))
+                        .unwrap_or(serde_json::Value::Null)
                 }
                 None => serde_json::Value::Null,
             };
@@ -193,6 +230,22 @@ fn build_body(b: &Body, vars: &HashMap<String, String>) -> Option<String> {
             };
             substitute(&text, vars)
         }),
+    }
+}
+
+fn implied_content_type(body: &Body) -> Option<&'static str> {
+    match body.mode.as_str() {
+        "urlencoded" => Some("application/x-www-form-urlencoded"),
+        "graphql" => Some("application/json"),
+        "raw" => match body.raw_language()? {
+            "json" => Some("application/json"),
+            "xml" => Some("application/xml"),
+            "html" => Some("text/html"),
+            "javascript" => Some("application/javascript"),
+            "text" => Some("text/plain"),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -235,7 +288,7 @@ pub fn download_to_file(
     target: &Path,
     size_cap: Option<u64>,
 ) -> Result<DownloadInfo, String> {
-    let url = substitute(req.url.raw(), vars);
+    let url = substitute(&req.url.effective(), vars);
     let insecure = cfg.insecure || is_localhost(&url);
     let client = client_for(cfg, insecure)?;
     let method = reqwest::Method::from_bytes(req.method.to_uppercase().as_bytes())
@@ -432,6 +485,7 @@ mod tests {
 
         let mut r = req("POST", &format!("{}/upload", server.base_url()));
         r.body = Some(Body {
+            options: None,
             mode: "formdata".into(),
             raw: None,
             graphql: None,

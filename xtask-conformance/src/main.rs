@@ -1,11 +1,14 @@
 //! newman-vs-golden conformance diff harness.
 //!
 //! Usage: cargo run -p xtask-conformance
-//! Globs fixtures/*.json, runs each through newman (oracle) and golden-core,
-//! diffs status + assertion names/pass-fail, prints divergences, exits non-zero
-//! if any fixture diverges.
+//! Runs every fixture through newman (oracle) and golden-core, diffs status,
+//! script errors and assertion names/pass-fail, prints divergences, exits
+//! non-zero if any fixture diverges. `fixtures/*.json` call public hosts;
+//! `fixtures/local/*.json` call the loopback server through `{{baseUrl}}`.
+//! Set GOLDEN_CONFORMANCE_OFFLINE=1 to run the local fixtures only.
 
 mod diff;
+mod local_server;
 mod normalize;
 mod oracle;
 
@@ -20,9 +23,9 @@ fn fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures")
 }
 
-fn list_fixtures() -> Vec<PathBuf> {
+fn json_files(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(fixtures_dir()) {
+    if let Ok(rd) = std::fs::read_dir(dir) {
         for entry in rd.flatten() {
             let p = entry.path();
             if p.extension().and_then(|e| e.to_str()) == Some("json") {
@@ -34,36 +37,69 @@ fn list_fixtures() -> Vec<PathBuf> {
     out
 }
 
-fn run_golden(path: &Path) -> Result<normalize::NormRun, String> {
+struct Fixture {
+    path: PathBuf,
+    local: bool,
+}
+
+fn list_fixtures(include_public: bool) -> Vec<Fixture> {
+    let mut out = Vec::new();
+    if include_public {
+        out.extend(
+            json_files(&fixtures_dir())
+                .into_iter()
+                .map(|path| Fixture { path, local: false }),
+        );
+    }
+    out.extend(
+        json_files(&fixtures_dir().join("local"))
+            .into_iter()
+            .map(|path| Fixture { path, local: true }),
+    );
+    out
+}
+
+fn run_golden(path: &Path, base_url: Option<&str>) -> Result<normalize::NormRun, String> {
     let raw = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let coll: Collection = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-    // Collection-run precedence: seed live scope from collection.variable only
-    // (the corpus targets public endpoints; no .env needed).
     let mut scopes = VarScopes::default();
     for v in &coll.variable {
         if !v.key.is_empty() {
             scopes.set(v.key.clone(), v.value.clone());
         }
     }
+    if let Some(base_url) = base_url {
+        scopes.set("baseUrl".to_string(), base_url.to_string());
+    }
     let result = runner::run(&coll, &scopes, 1, &HttpConfig::default());
     Ok(normalize::from_golden(&result))
 }
 
 fn main() {
-    let fixtures = list_fixtures();
+    let offline = std::env::var_os("GOLDEN_CONFORMANCE_OFFLINE").is_some();
+    let fixtures = list_fixtures(!offline);
     if fixtures.is_empty() {
         eprintln!("no fixtures found in {}", fixtures_dir().display());
         std::process::exit(2);
     }
+    let server = match local_server::start() {
+        Ok(server) => server,
+        Err(e) => {
+            eprintln!("cannot start the local server: {e}");
+            std::process::exit(2);
+        }
+    };
 
     let mut all_divergences = Vec::new();
-    for path in &fixtures {
+    for fixture in &fixtures {
+        let path = &fixture.path;
+        let base_url = fixture.local.then_some(server.base_url.as_str());
         let name = path
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("?")
             .to_string();
-        let golden = match run_golden(path) {
+        let golden = match run_golden(path, base_url) {
             Ok(g) => g,
             Err(e) => {
                 all_divergences.push(diff::Divergence {
@@ -73,7 +109,7 @@ fn main() {
                 continue;
             }
         };
-        let oracle = match oracle::run_newman(path) {
+        let oracle = match oracle::run_newman(path, base_url) {
             Ok(o) => o,
             Err(e) => {
                 all_divergences.push(diff::Divergence {
@@ -101,5 +137,36 @@ fn main() {
         }
         println!("{} divergence(s)", all_divergences.len());
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_fixtures_pass_on_golden_without_the_reference_runner() {
+        let server = local_server::start().expect("local server starts");
+        let fixtures = list_fixtures(false);
+        assert!(!fixtures.is_empty(), "no local fixtures found");
+        for fixture in fixtures {
+            let run = run_golden(&fixture.path, Some(&server.base_url)).expect("fixture runs");
+            assert!(!run.requests.is_empty(), "{:?} ran nothing", fixture.path);
+            for request in &run.requests {
+                assert!(!request.script_failed, "script error in '{}'", request.name);
+                assert!(
+                    !request.assertions.is_empty() || request.name == "setNextRequest skip",
+                    "'{}' asserted nothing",
+                    request.name
+                );
+                for (assertion, passed) in &request.assertions {
+                    assert!(passed, "'{}' failed '{assertion}'", request.name);
+                }
+            }
+            assert!(
+                run.requests.iter().all(|r| r.name != "SKIPPED"),
+                "setNextRequest did not skip"
+            );
+        }
     }
 }

@@ -93,7 +93,7 @@ pub fn generate(req: &Request, vars: &HashMap<String, String>, opts: &CurlOption
         out.push_str(" \\\n  -O -J");
     }
 
-    let url = substitute(req.url.raw(), vars);
+    let url = substitute(&req.url.effective(), vars);
     out.push_str(&format!(" \\\n  '{url}'"));
     out
 }
@@ -130,6 +130,7 @@ mod tests {
                 extra: serde_json::Map::new(),
             }],
             body: Some(Body {
+                options: None,
                 mode: "raw".into(),
                 raw: Some(serde_json::Value::String(r#"{"u":"x"}"#.into())),
                 graphql: None,

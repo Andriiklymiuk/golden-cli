@@ -31,6 +31,8 @@ pub enum ScopeOp {
         scope: Scope,
         key: String,
         value: String,
+        /// The JSON form of a non-string value, so a later `get` returns the same type.
+        json: Option<String>,
     },
     Unset {
         scope: Scope,
@@ -53,6 +55,102 @@ pub struct ScriptOutcome {
     /// `pm.execution.setNextRequest`/`postman.setNextRequest`: `None` = not called;
     /// `Some(None)` = stop the run; `Some(Some(name))` = jump to `name`.
     pub next_request: Option<Option<String>>,
+    pub request_patch: Option<RequestPatch>,
+    pub skip_request: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RequestPatch {
+    pub method: Option<String>,
+    pub url: Option<String>,
+    pub headers: Option<Vec<PatchedHeader>>,
+    /// `Some(None)` removes the body.
+    pub body: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PatchedHeader {
+    pub key: String,
+    pub value: String,
+    /// Index among the enabled headers when untouched, so its `{{variables}}` resolve at send time.
+    pub untouched: Option<usize>,
+}
+
+impl RequestPatch {
+    fn from_json(patch: &serde_json::Value) -> Option<Self> {
+        let patch = patch.as_object()?;
+        let text = |name: &str| patch.get(name).and_then(|v| v.as_str()).map(String::from);
+        let headers = patch.get("headers").and_then(|h| h.as_array()).map(|list| {
+            list.iter()
+                .filter_map(|entry| {
+                    let entry = entry.as_array()?;
+                    Some(PatchedHeader {
+                        key: entry.first()?.as_str()?.to_string(),
+                        value: entry.get(1)?.as_str()?.to_string(),
+                        untouched: entry.get(2).and_then(|i| i.as_u64()).map(|i| i as usize),
+                    })
+                })
+                .collect()
+        });
+        let body = patch
+            .get("body")
+            .map(|body| body.as_str().map(String::from));
+        Some(RequestPatch {
+            method: text("method"),
+            url: text("url"),
+            headers,
+            body,
+        })
+    }
+
+    pub fn apply(&self, request: &mut Request) {
+        use crate::model::{Body, Header, Url};
+        if let Some(method) = &self.method {
+            request.method = method.clone();
+        }
+        if let Some(url) = &self.url {
+            request.url = Url::Raw(url.clone());
+        }
+        if let Some(headers) = &self.headers {
+            let enabled: Vec<Header> = request
+                .header
+                .iter()
+                .filter(|header| !header.disabled)
+                .cloned()
+                .collect();
+            request.header = headers
+                .iter()
+                .map(|patched| {
+                    let kept = patched.untouched.and_then(|index| enabled.get(index));
+                    kept.cloned().unwrap_or_else(|| Header {
+                        key: patched.key.clone(),
+                        value: patched.value.clone(),
+                        disabled: false,
+                        extra: serde_json::Map::new(),
+                    })
+                })
+                .collect();
+        }
+        match &self.body {
+            Some(Some(text)) => {
+                let options = request
+                    .body
+                    .as_ref()
+                    .filter(|body| body.mode == "raw")
+                    .and_then(|body| body.options.clone());
+                request.body = Some(Body {
+                    mode: "raw".into(),
+                    raw: Some(serde_json::Value::String(text.clone())),
+                    graphql: None,
+                    formdata: Vec::new(),
+                    urlencoded: Vec::new(),
+                    options,
+                });
+            }
+            Some(None) => request.body = None,
+            None => {}
+        }
+    }
 }
 
 /// Read-only response data handed to a *test* script. None for pre-request.
@@ -77,6 +175,11 @@ pub struct RequestView {
     pub iteration: u32,
     pub iteration_count: u32,
     pub data: HashMap<String, String>,
+    /// JSON text of the variables a script stored with a non-string value.
+    pub typed_vars: HashMap<String, String>,
+    pub cookies: Vec<(String, String)>,
+    /// Collection name, then folder names, then the request name.
+    pub location: Vec<String>,
 }
 
 impl RequestView {
@@ -84,7 +187,7 @@ impl RequestView {
         use crate::subst::substitute;
         RequestView {
             method: req.method.clone(),
-            url: substitute(req.url.raw(), vars),
+            url: substitute(&req.url.effective(), vars),
             headers: req
                 .header
                 .iter()
@@ -102,6 +205,9 @@ impl RequestView {
             iteration: 0,
             iteration_count: 1,
             data: HashMap::new(),
+            typed_vars: HashMap::new(),
+            cookies: Vec::new(),
+            location: Vec::new(),
         }
     }
 }

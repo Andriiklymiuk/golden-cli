@@ -74,13 +74,16 @@ pub(crate) fn write_request(
 ) -> io::Result<()> {
     let indent = if nested { "    " } else { "  " };
     let req_ok = !req.request_failed() && req.assertions.iter().all(|a| a.passed);
-    let marker = if req_ok {
+    let marker = if req.skipped {
+        paint_dim("-", color)
+    } else if req_ok {
         paint_green("\u{2713}", color)
     } else {
         paint_red("\u{2717}", color)
     };
     let status = match req.status {
         Some(s) => s.to_string(),
+        None if req.skipped => "SKIP".to_string(),
         None => "ERR".to_string(),
     };
     writeln!(
@@ -110,7 +113,13 @@ fn write_assertion(
     color: bool,
     indent: &str,
 ) -> io::Result<()> {
-    if a.passed {
+    if a.skipped {
+        writeln!(
+            out,
+            "{indent}    {}",
+            paint_dim(&format!("- {} (skipped)", a.name), color)
+        )?;
+    } else if a.passed {
         writeln!(
             out,
             "{indent}    {} {}",
@@ -195,6 +204,7 @@ mod tests {
                     index: 1,
                     requests: vec![
                         RequestResult {
+                            skipped: false,
                             logs: Vec::new(),
                             name: "login".into(),
                             method: "POST".into(),
@@ -202,6 +212,7 @@ mod tests {
                             status: Some(200),
                             time_ms: 12,
                             assertions: vec![Assertion {
+                                skipped: false,
                                 name: "status is 200".into(),
                                 passed: true,
                                 error: None,
@@ -209,6 +220,7 @@ mod tests {
                             error: None,
                         },
                         RequestResult {
+                            skipped: false,
                             logs: Vec::new(),
                             name: "me".into(),
                             method: "GET".into(),
@@ -216,6 +228,7 @@ mod tests {
                             status: Some(500),
                             time_ms: 8,
                             assertions: vec![Assertion {
+                                skipped: false,
                                 name: "status is 200".into(),
                                 passed: false,
                                 error: Some("expected 200 got 500".into()),
@@ -287,6 +300,26 @@ mod tests {
         assert!(
             out.contains("Connection refused"),
             "transport error missing:\n{out}"
+        );
+    }
+
+    #[test]
+    fn marks_a_skipped_test_and_a_skipped_request() {
+        let mut r = sample();
+        r.collections[0].iterations[0].requests[0].assertions[0].skipped = true;
+        let skipped_request = &mut r.collections[0].iterations[0].requests[1];
+        skipped_request.status = None;
+        skipped_request.skipped = true;
+        skipped_request.assertions.clear();
+        let out = render(&r);
+        assert!(
+            out.contains("- status is 200 (skipped)"),
+            "skipped test not marked:\n{out}"
+        );
+        assert!(out.contains("[SKIP]"), "skipped request not marked:\n{out}");
+        assert!(
+            !out.contains("[ERR]"),
+            "skipped request shown as error:\n{out}"
         );
     }
 

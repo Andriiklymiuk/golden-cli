@@ -64,7 +64,7 @@ fn add_header(req: &mut Request, name: &str, value: String, vars: &HashMap<Strin
 }
 
 fn add_query(req: &mut Request, name: &str, value: &str) {
-    let raw = req.url.raw().to_string();
+    let raw = req.url.effective().to_string();
     let (base, fragment) = match raw.split_once('#') {
         Some((b, f)) => (b.to_string(), Some(f.to_string())),
         None => (raw, None),

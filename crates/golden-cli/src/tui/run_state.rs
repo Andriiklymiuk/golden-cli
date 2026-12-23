@@ -71,6 +71,7 @@ mod tests {
 
     fn rr(name: &str, status: Option<u16>, pass_assert: bool, err: Option<&str>) -> RequestResult {
         RequestResult {
+            skipped: false,
             logs: Vec::new(),
             name: name.into(),
             method: "GET".into(),
@@ -78,6 +79,7 @@ mod tests {
             status,
             time_ms: 5,
             assertions: vec![Assertion {
+                skipped: false,
                 name: "a".into(),
                 passed: pass_assert,
                 error: None,

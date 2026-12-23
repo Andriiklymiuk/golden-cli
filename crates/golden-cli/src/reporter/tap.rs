@@ -28,12 +28,20 @@ impl Reporter for TapReporter {
                     if req.assertions.is_empty() {
                         n += 1;
                         let label = format!("{} {}", req.method, req.name);
+                        if req.skipped {
+                            writeln!(out, "ok {n} - {label} # SKIP")?;
+                            continue;
+                        }
                         let passed =
                             req.error.is_none() && req.status.map(|s| s < 400).unwrap_or(false);
                         write_point(out, passed, n, &label, req.error.as_deref(), req.status)?;
                     } else {
                         for a in &req.assertions {
                             n += 1;
+                            if a.skipped {
+                                writeln!(out, "ok {n} - {} # SKIP", a.name)?;
+                                continue;
+                            }
                             write_point(out, a.passed, n, &a.name, a.error.as_deref(), req.status)?;
                         }
                     }
@@ -106,6 +114,7 @@ mod tests {
                     index: 1,
                     requests: vec![
                         RequestResult {
+                            skipped: false,
                             logs: Vec::new(),
                             name: "login".into(),
                             method: "POST".into(),
@@ -113,6 +122,7 @@ mod tests {
                             status: Some(200),
                             time_ms: 12,
                             assertions: vec![Assertion {
+                                skipped: false,
                                 name: "status is 200".into(),
                                 passed: true,
                                 error: None,
@@ -120,6 +130,7 @@ mod tests {
                             error: None,
                         },
                         RequestResult {
+                            skipped: false,
                             logs: Vec::new(),
                             name: "me".into(),
                             method: "GET".into(),
@@ -127,6 +138,7 @@ mod tests {
                             status: Some(500),
                             time_ms: 8,
                             assertions: vec![Assertion {
+                                skipped: false,
                                 name: "status < 400".into(),
                                 passed: false,
                                 error: Some("expected < 400 got 500".into()),
@@ -174,6 +186,20 @@ mod tests {
         assert!(out.contains("message:"), "{out}");
         assert!(out.contains("expected < 400 got 500"), "{out}");
         assert!(out.contains("  ..."), "{out}");
+    }
+
+    #[test]
+    fn skipped_test_and_skipped_request_use_the_skip_directive() {
+        let mut r = sample();
+        r.collections[0].iterations[0].requests[0].assertions[0].skipped = true;
+        let skipped_request = &mut r.collections[0].iterations[0].requests[1];
+        skipped_request.status = None;
+        skipped_request.skipped = true;
+        skipped_request.assertions.clear();
+        let out = render(&r);
+        assert!(out.contains("ok 1 - status is 200 # SKIP"), "{out}");
+        assert_eq!(out.matches("# SKIP").count(), 2, "{out}");
+        assert!(!out.contains("not ok"), "{out}");
     }
 
     #[test]

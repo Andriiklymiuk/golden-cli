@@ -228,7 +228,7 @@ impl HistoryEntry {
         HistoryEntry {
             timestamp: now_rfc3339(),
             method: request.method.clone(),
-            url: crate::subst::substitute(request.url.raw(), vars),
+            url: crate::subst::substitute(&request.url.effective(), vars),
             request_headers,
             request_body,
             status,
@@ -425,6 +425,7 @@ mod tests {
                 },
             ],
             body: Some(Body {
+                options: None,
                 mode: "raw".into(),
                 raw: Some(serde_json::Value::String("{\"t\":\"{{tok}}\"}".into())),
                 graphql: None,

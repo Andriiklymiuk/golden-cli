@@ -1635,6 +1635,7 @@ impl App {
                 })
                 .collect(),
             body: e.request_body.clone().map(|raw| golden_core::model::Body {
+                options: None,
                 mode: "raw".into(),
                 raw: Some(serde_json::Value::String(raw)),
                 graphql: None,

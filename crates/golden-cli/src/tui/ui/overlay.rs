@@ -557,6 +557,7 @@ mod tests {
 
     fn rr_ok(name: &str) -> RequestResult {
         RequestResult {
+            skipped: false,
             logs: Vec::new(),
             name: name.into(),
             method: "GET".into(),
@@ -564,6 +565,7 @@ mod tests {
             status: Some(200),
             time_ms: 10,
             assertions: vec![Assertion {
+                skipped: false,
                 name: "s".into(),
                 passed: true,
                 error: None,

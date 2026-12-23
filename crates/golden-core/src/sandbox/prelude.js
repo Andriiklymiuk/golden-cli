@@ -43,15 +43,41 @@
   // ---- pm.test -------------------------------------------------------------
   // __pm_record(name, passed, error|null) is a native fn that pushes into the
   // Rust-side collector.
+  function failureMessage(e) {
+    return (e && e.message != null) ? String(e.message) : String(e);
+  }
+
+  function defineGlobal(name, value) {
+    Object.defineProperty(globalThis, name, { value: value, writable: true, configurable: true, enumerable: false });
+  }
+
+  function defineLazyGlobal(name, load) {
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
+      enumerable: false,
+      get: function () { return load(); },
+      set: function (value) { defineGlobal(name, value); },
+    });
+  }
+
   pm.test = function (name, fn) {
+    var outcome;
     try {
-      fn();
-      __pm_record(String(name), true, null);
+      outcome = fn();
     } catch (e) {
-      var msg = (e && e.message != null) ? String(e.message) : String(e);
-      __pm_record(String(name), false, msg);
+      __pm_record(String(name), false, failureMessage(e), false);
+      return;
+    }
+    if (outcome && typeof outcome.then === 'function') {
+      outcome.then(
+        function () { __pm_record(String(name), true, null, false); },
+        function (e) { __pm_record(String(name), false, failureMessage(e), false); }
+      );
+    } else {
+      __pm_record(String(name), true, null, false);
     }
   };
+  pm.test.skip = function (name) { __pm_record(String(name), true, null, true); };
 
   // ---- pm.expect backed by bundled chai 4.4.1 (spike-validated under rquickjs).
   // chai.js is prepended to the prelude at build time via include_str! concat.
@@ -63,7 +89,18 @@
   chai.use(function (ch, utils) {
     ch.Assertion.addMethod('status', function (expected) {
       var obj = this._obj;
-      var actual = (obj && typeof obj === 'object' && 'code' in obj) ? obj.code : obj;
+      var isResponseLike = obj && typeof obj === 'object' && 'code' in obj;
+      if (typeof expected === 'string' && isResponseLike) {
+        this.assert(
+          obj.status === expected,
+          'expected response to have status reason #{exp} but got #{act}',
+          'expected response not to have status reason #{exp}',
+          expected,
+          obj.status
+        );
+        return;
+      }
+      var actual = isResponseLike ? obj.code : obj;
       this.assert(
         actual === expected,
         'expected response to have status #{exp} but got #{act}',
@@ -113,6 +150,17 @@
           'expected response not to have status 200'
         );
       };
+    });
+
+    ch.Assertion.addProperty('json', function () {
+      var type = String(this._obj.headers.get('content-type') || '');
+      this.assert(/json/i.test(type), 'expected response to be JSON but content type is ' + type, 'expected response not to be JSON');
+    });
+    ch.Assertion.addProperty('withBody', function () {
+      this.assert(this._obj.text().length > 0, 'expected response to have a body', 'expected response not to have a body');
+    });
+    ch.Assertion.addProperty('withoutBody', function () {
+      this.assert(this._obj.text().length === 0, 'expected response not to have a body', 'expected response to have a body');
     });
 
     ch.Assertion.addMethod('header', function (name, expected) {
@@ -315,48 +363,227 @@
     return errors;
   }
 
+  // ---- shared helpers -------------------------------------------------------
+  function utf8Bytes(text) {
+    var out = [];
+    for (var i = 0; i < text.length; i++) {
+      var c = text.codePointAt(i);
+      if (c > 0xffff) i++;
+      if (c < 0x80) out.push(c);
+      else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+      else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+      else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    }
+    return out;
+  }
+
+  function utf8Text(bytes) {
+    var out = '';
+    for (var i = 0; i < bytes.length; i++) {
+      var b = bytes[i], c;
+      if (b < 0x80) c = b;
+      else if (b < 0xe0) c = ((b & 31) << 6) | (bytes[++i] & 63);
+      else if (b < 0xf0) c = ((b & 15) << 12) | ((bytes[++i] & 63) << 6) | (bytes[++i] & 63);
+      else c = ((b & 7) << 18) | ((bytes[++i] & 63) << 12) | ((bytes[++i] & 63) << 6) | (bytes[++i] & 63);
+      out += String.fromCodePoint(c);
+    }
+    return out;
+  }
+
+  function headerStore(pairs) {
+    var list = [];
+    var origins = new Map();
+    for (var i = 0; i < (pairs || []).length; i++) {
+      var entry = { key: pairs[i][0], value: pairs[i][1] };
+      origins.set(entry, { index: i, key: entry.key, value: entry.value });
+      list.push(entry);
+    }
+    function untouchedIndex(entry) {
+      var origin = origins.get(entry);
+      return (origin && origin.key === entry.key && origin.value === entry.value) ? origin.index : null;
+    }
+    function indexOf(name) {
+      var want = String(name).toLowerCase();
+      for (var i = 0; i < list.length; i++) if (String(list[i].key).toLowerCase() === want) return i;
+      return -1;
+    }
+    function toHeader(header, value) {
+      if (header && typeof header === 'object') {
+        if (header.key == null) return null;
+        return { key: String(header.key), value: String(header.value == null ? '' : header.value) };
+      }
+      if (typeof header !== 'string') return null;
+      if (value !== undefined) return { key: header, value: String(value) };
+      var colon = header.indexOf(':');
+      if (colon < 0) return null;
+      return { key: header.slice(0, colon).trim(), value: header.slice(colon + 1).trim() };
+    }
+    return {
+      list: list,
+      untouchedIndex: untouchedIndex,
+      api: {
+        get: function (name) { var i = indexOf(name); return i < 0 ? undefined : list[i].value; },
+        has: function (name) { return indexOf(name) >= 0; },
+        add: function (header, value) { var h = toHeader(header, value); if (h) list.push(h); },
+        upsert: function (header, value) {
+          var h = toHeader(header, value);
+          if (!h) return;
+          var i = indexOf(h.key);
+          if (i < 0) list.push(h); else list[i].value = h.value;
+        },
+        remove: function (name) {
+          for (var i = list.length - 1; i >= 0; i--) {
+            if (String(list[i].key).toLowerCase() === String(name).toLowerCase()) list.splice(i, 1);
+          }
+        },
+        toObject: function () { var out = {}; list.forEach(function (h) { out[h.key] = h.value; }); return out; },
+        each: function (fn) { list.forEach(function (h) { fn(h); }); },
+        all: function () { return list.slice(); },
+        count: function () { return list.length; },
+      },
+    };
+  }
+
+  function splitUrl(url) {
+    var text = String(url);
+    var hash = text.indexOf('#');
+    if (hash >= 0) text = text.slice(0, hash);
+    var mark = text.indexOf('?');
+    var query = mark >= 0 ? text.slice(mark + 1) : '';
+    var base = mark >= 0 ? text.slice(0, mark) : text;
+    var parts = /^(?:[a-z][a-z0-9+.-]*:\/\/)?([^\/]*)(.*)$/i.exec(base) || ['', '', ''];
+    var host = parts[1].replace(/^.*@/, '').replace(/:\d+$/, '');
+    return { host: host, path: parts[2] || '/', query: query };
+  }
+
+  function queryPairs(query) {
+    var out = [];
+    String(query).split('&').forEach(function (pair) {
+      if (!pair) return;
+      var eq = pair.indexOf('=');
+      out.push({ key: eq < 0 ? pair : pair.slice(0, eq), value: eq < 0 ? '' : pair.slice(eq + 1) });
+    });
+    return out;
+  }
+
+  function withQuery(url, pairs) {
+    var text = String(url);
+    var hash = text.indexOf('#');
+    var fragment = hash >= 0 ? text.slice(hash) : '';
+    if (hash >= 0) text = text.slice(0, hash);
+    var mark = text.indexOf('?');
+    var base = mark >= 0 ? text.slice(0, mark) : text;
+    var query = pairs.map(function (p) { return p.key + '=' + p.value; }).join('&');
+    return base + (query ? '?' + query : '') + fragment;
+  }
+
   // ---- pm.request ----------------------------------------------------------
+  // url and body stay plain strings, as scripts written for golden expect; the
+  // object-style accessors other runners offer hang off String.prototype.
+  var requestHeaders;
   (function () {
     var rq = (typeof __pm_request !== "undefined") ? __pm_request : {};
-    var headers = {
-      get: function (k) { return rq.__headers ? rq.__headers[String(k).toLowerCase()] : undefined; },
-    };
-    // case-insensitive header lookup
-    headers.get = function (k) {
-      if (!rq.__headers) return undefined;
-      var want = String(k).toLowerCase();
-      for (var key in rq.__headers) {
-        if (key.toLowerCase() === want) return rq.__headers[key];
-      }
-      return undefined;
-    };
+    requestHeaders = headerStore(rq.__header_list);
+
+    function isRequestUrl(text) { return String(text) === String(pm.request.url); }
+    function toPairs(params) {
+      if (typeof params === 'string') return queryPairs(params);
+      if (Array.isArray(params)) return params.map(function (p) { return { key: String(p.key), value: String(p.value == null ? '' : p.value) }; });
+      if (params && typeof params === 'object' && params.key != null) return [{ key: String(params.key), value: String(params.value == null ? '' : params.value) }];
+      return [];
+    }
+    function addQuery(params) {
+      pm.request.url = withQuery(pm.request.url, queryPairs(splitUrl(pm.request.url).query).concat(toPairs(params)));
+    }
+    function removeQuery(names) {
+      var drop = (Array.isArray(names) ? names : [names]).map(function (n) { return String(n && n.key != null ? n.key : n); });
+      pm.request.url = withQuery(pm.request.url, queryPairs(splitUrl(pm.request.url).query).filter(function (p) { return drop.indexOf(p.key) < 0; }));
+    }
+
+    function stringHelper(name, descriptor) {
+      descriptor.configurable = true;
+      descriptor.enumerable = false;
+      Object.defineProperty(String.prototype, name, descriptor);
+    }
+    stringHelper('getPath', { value: function () { return splitUrl(this).path; } });
+    stringHelper('getHost', { value: function () { return splitUrl(this).host; } });
+    stringHelper('getQueryString', { value: function () { return splitUrl(this).query; } });
+    stringHelper('getPathWithQuery', { value: function () { var u = splitUrl(this); return u.path + (u.query ? '?' + u.query : ''); } });
+    stringHelper('query', {
+      get: function () {
+        var self = String(this);
+        var pairs = queryPairs(splitUrl(self).query);
+        function find(name) { for (var i = 0; i < pairs.length; i++) if (pairs[i].key === String(name)) return pairs[i]; }
+        return {
+          get: function (name) { var p = find(name); return p ? p.value : undefined; },
+          has: function (name) { return !!find(name); },
+          toObject: function () { var out = {}; pairs.forEach(function (p) { out[p.key] = p.value; }); return out; },
+          all: function () { return pairs.slice(); },
+          each: function (fn) { pairs.forEach(function (p) { fn(p); }); },
+          count: function () { return pairs.length; },
+          add: function (params) { if (isRequestUrl(self)) addQuery(params); },
+          remove: function (names) { if (isRequestUrl(self)) removeQuery(names); },
+        };
+      },
+    });
+    function replaceBody(current, next) {
+      if (pm.request.body == null || String(current) !== String(pm.request.body)) return;
+      pm.request.body = (next && typeof next === 'object') ? String(next.raw == null ? '' : next.raw) : String(next);
+    }
+    stringHelper('raw', {
+      get: function () { return String(this); },
+      set: function (next) { replaceBody(this, next); },
+    });
+    stringHelper('update', { value: function (next) { replaceBody(this, next); } });
+
     pm.request = {
       method: rq.method,
       url: rq.url,
       body: rq.body,
-      headers: headers,
+      headers: requestHeaders.api,
+      addHeader: requestHeaders.api.add,
+      upsertHeader: requestHeaders.api.upsert,
+      removeHeader: requestHeaders.api.remove,
+      addQueryParams: addQuery,
+      removeQueryParams: removeQuery,
     };
   })();
+
+  function requestSnapshot() {
+    var body = pm.request.body;
+    if (body != null && typeof body === 'object') body = body.raw == null ? JSON.stringify(body) : body.raw;
+    return {
+      method: String(pm.request.method),
+      url: String(pm.request.url),
+      headers: requestHeaders.list.map(function (h) { return [String(h.key), String(h.value), requestHeaders.untouchedIndex(h)]; }),
+      body: body == null ? null : String(body),
+    };
+  }
+  var initialRequest = requestSnapshot();
 
   // ---- pm.response ---------------------------------------------------------
   if (typeof __pm_response !== "undefined") {
     var rs = __pm_response;
+    var responseHeaderStore = headerStore(rs.__header_list);
     var rheaders = {
-      get: function (k) {
-        var want = String(k).toLowerCase();
-        for (var key in rs.__headers) {
-          if (key.toLowerCase() === want) return rs.__headers[key];
-        }
-        return undefined;
-      },
+      get: responseHeaderStore.api.get,
+      has: responseHeaderStore.api.has,
+      toObject: responseHeaderStore.api.toObject,
+      each: responseHeaderStore.api.each,
+      all: responseHeaderStore.api.all,
+      count: responseHeaderStore.api.count,
     };
+    var bodySize = utf8Bytes(rs.text).length;
     pm.response = {
       code: rs.code,
       status: rs.status,
       responseTime: rs.responseTime,
+      responseSize: bodySize,
       headers: rheaders,
       text: function () { return rs.text; },
       json: function () { return JSON.parse(rs.text); },
+      reason: function () { return rs.status; },
+      size: function () { return { body: bodySize, header: 0, total: bodySize }; },
     };
     // pm.response.to: getter returns a fresh chai assertion on pm.response,
     // enabling pm.response.to.have.status(n) via the registered chai plugin.
@@ -366,34 +593,51 @@
   }
 
   // ---- pm.<scope> : environment / globals / collectionVariables / variables -
+  var typedVars = (typeof __pm_typed !== "undefined") ? __pm_typed : {};
+  function isTyped(k) { return Object.prototype.hasOwnProperty.call(typedVars, k); }
+
+  function replaceVariables(template) {
+    if (typeof template !== "string" || typeof __pm_vars === "undefined") return template;
+    return template.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, function (whole, name) {
+      if (__pm_vars[name] !== undefined) return __pm_vars[name];
+      if (name.charAt(0) === '$') {
+        var generated = __pm_dynamic(name.slice(1));
+        if (generated != null) return generated;
+      }
+      return whole;
+    });
+  }
+
   function makeScope(scopeName) {
     return {
       get: function (k) {
-        var v = (typeof __pm_vars !== "undefined") ? __pm_vars[k] : undefined;
-        return v;
+        if (isTyped(k)) return typedVars[k];
+        return (typeof __pm_vars !== "undefined") ? __pm_vars[k] : undefined;
       },
       has: function (k) {
         return (typeof __pm_vars !== "undefined") && (__pm_vars[k] !== undefined);
       },
       set: function (k, v) {
-        // keep the in-context view consistent so later get() sees the new value
+        k = String(k);
+        var json = null;
+        if (typeof v !== 'string' && v !== undefined) {
+          try { json = JSON.stringify(v); } catch (e) { json = null; }
+          if (json === undefined) json = null;
+        }
+        if (json === null) delete typedVars[k]; else typedVars[k] = v;
         if (typeof __pm_vars !== "undefined") __pm_vars[k] = String(v);
-        __pm_mutate("set", scopeName, String(k), String(v));
+        __pm_mutate("set", scopeName, k, String(v), json);
       },
       unset: function (k) {
+        delete typedVars[k];
         if (typeof __pm_vars !== "undefined") delete __pm_vars[k];
-        __pm_mutate("unset", scopeName, String(k), null);
+        __pm_mutate("unset", scopeName, String(k), null, null);
       },
-      replaceIn: function (template) {
-        if (typeof template !== "string" || typeof __pm_vars === "undefined") return template;
-        return template.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, function (whole, name) {
-          return __pm_vars[name] !== undefined ? __pm_vars[name] : whole;
-        });
-      },
+      replaceIn: replaceVariables,
       toObject: function () {
         var out = {};
         if (typeof __pm_vars !== "undefined") {
-          for (var k in __pm_vars) out[k] = __pm_vars[k];
+          for (var k in __pm_vars) out[k] = isTyped(k) ? typedVars[k] : __pm_vars[k];
         }
         return out;
       },
@@ -417,18 +661,125 @@
 
   // ---- pm.execution.setNextRequest + legacy postman.* ----------------------
   function _setNext(name) { __pm_set_next(name == null ? null : String(name)); }
-  pm.execution = { setNextRequest: _setNext };
+  var location = (typeof __pm_location !== "undefined") ? __pm_location.slice() : [];
+  location.current = location.length ? location[location.length - 1] : pm.info.requestName;
+  pm.execution = {
+    setNextRequest: _setNext,
+    skipRequest: function () { __pm_skip(); },
+    location: location,
+  };
+  pm.visualizer = { set: function () {}, clear: function () {} };
   globalThis.postman = {
     setNextRequest: _setNext,
     setEnvironmentVariable: function (k, v) { pm.environment.set(k, v); },
     getEnvironmentVariable: function (k) { return pm.environment.get(k); },
+    clearEnvironmentVariable: function (k) { pm.environment.unset(k); },
     setGlobalVariable: function (k, v) { pm.globals.set(k, v); },
     getGlobalVariable: function (k) { return pm.globals.get(k); },
+    clearGlobalVariable: function (k) { pm.globals.unset(k); },
+    getResponseHeader: function (name) {
+      return (typeof __pm_response !== "undefined") ? pm.response.headers.get(name) : undefined;
+    },
   };
 
-  // ---- pm.cookies (v1: read-only jar built from Set-Cookie on the response) --
+  // ---- legacy globals: tests[...], responseBody, responseCode, ... ----------
+  // Configurable, so a script that declares its own `const data` still runs.
+  var legacyTests = {};
+  defineGlobal('tests', legacyTests);
+  function defineLegacyGlobal(name, build) {
+    defineLazyGlobal(name, function () {
+      var value = build();
+      defineGlobal(name, value);
+      return value;
+    });
+  }
+  defineLegacyGlobal('environment', function () { return pm.environment.toObject(); });
+  defineLegacyGlobal('globals', function () { return pm.globals.toObject(); });
+  defineGlobal('iteration', pm.info.iteration);
+  defineLegacyGlobal('data', function () { return pm.iterationData.toObject(); });
+  defineLegacyGlobal('request', function () {
+    return {
+      method: pm.request.method,
+      url: pm.request.url,
+      headers: pm.request.headers.toObject(),
+      data: pm.request.body,
+      name: pm.info.requestName,
+    };
+  });
+  if (typeof __pm_response !== "undefined") {
+    defineGlobal('responseBody', __pm_response.text);
+    defineGlobal('responseTime', __pm_response.responseTime);
+    defineLegacyGlobal('responseCode', function () {
+      return { code: __pm_response.code, name: __pm_response.status, detail: '' };
+    });
+    defineLegacyGlobal('responseHeaders', function () { return pm.response.headers.toObject(); });
+  }
+
+  function flushLegacyTests() {
+    var recorded = globalThis.tests;
+    if (!recorded || typeof recorded !== 'object') return;
+    Object.keys(recorded).forEach(function (name) {
+      var passed = !!recorded[name];
+      __pm_record(String(name), passed, passed ? null : 'expected false to be truthy', false);
+    });
+  }
+
+  // ---- timers: queued here, fired by the host once the script body returns --
+  var timers = [];
+  var timerSequence = 0;
+  function addTimer(fn, ms, repeat, args) {
+    if (typeof fn !== 'function') return 0;
+    var delay = Number(ms) > 0 ? Number(ms) : 0;
+    var id = ++timerSequence;
+    timers.push({ id: id, due: Date.now() + delay, fn: fn, args: args, every: repeat ? Math.max(delay, 1) : 0 });
+    return id;
+  }
+  function nextTimer() {
+    var next = null;
+    for (var i = 0; i < timers.length; i++) {
+      if (!next || timers[i].due < next.due || (timers[i].due === next.due && timers[i].id < next.id)) next = timers[i];
+    }
+    return next;
+  }
+  function clearTimer(id) { timers = timers.filter(function (t) { return t.id !== id; }); }
+  defineGlobal('setTimeout', function (fn, ms) { return addTimer(fn, ms, false, Array.prototype.slice.call(arguments, 2)); });
+  defineGlobal('setInterval', function (fn, ms) { return addTimer(fn, ms, true, Array.prototype.slice.call(arguments, 2)); });
+  defineGlobal('setImmediate', function (fn) { return addTimer(fn, 0, false, Array.prototype.slice.call(arguments, 1)); });
+  defineGlobal('clearTimeout', clearTimer);
+  defineGlobal('clearInterval', clearTimer);
+  defineGlobal('clearImmediate', clearTimer);
+  globalThis.__pm_timer_delay = function () {
+    var next = nextTimer();
+    return next ? Math.max(0, next.due - Date.now()) : -1;
+  };
+  globalThis.__pm_timer_fire = function () {
+    var next = nextTimer();
+    if (!next) return;
+    if (next.every) next.due = Date.now() + next.every; else clearTimer(next.id);
+    next.fn.apply(null, next.args);
+  };
+
+  globalThis.__pm_finish = function () {
+    flushLegacyTests();
+    if (typeof __pm_response !== "undefined") return '{"patch":null}';
+    var now = requestSnapshot();
+    var patch = {};
+    var changed = false;
+    ['method', 'url', 'headers', 'body'].forEach(function (field) {
+      if (JSON.stringify(now[field]) !== JSON.stringify(initialRequest[field])) {
+        patch[field] = now[field];
+        changed = true;
+      }
+    });
+    return JSON.stringify({ patch: changed ? patch : null });
+  };
+
+  // ---- pm.cookies: the session's cookies for this URL plus this response's --
   (function () {
     var jar = {};
+    if (typeof __pm_cookies !== "undefined") {
+      for (var held in __pm_cookies) jar[held] = __pm_cookies[held];
+    }
     if (typeof __pm_response !== "undefined" && __pm_response.__headers) {
       var sc = __pm_response.__headers["set-cookie"];
       if (sc) {
@@ -442,6 +793,7 @@
     pm.cookies = {
       has: function (name) { return Object.prototype.hasOwnProperty.call(jar, name); },
       get: function (name) { return jar[name]; },
+      toObject: function () { var out = {}; for (var name in jar) out[name] = jar[name]; return out; },
     };
   })();
 
@@ -498,16 +850,107 @@
     // __pm_send returns a JSON string: { code, text, ... } or { __error }
     var raw = JSON.parse(__pm_send(spec));
     if (raw && raw.__error) {
-      if (cb) cb(new Error(String(raw.__error)), null);
-      return;
+      var failure = new Error(String(raw.__error));
+      if (typeof cb === 'function') { cb(failure, null); return; }
+      return Promise.reject(failure);
     }
+    var nested = headerStore(raw.headers).api;
     var res = {
       code: raw.code,
       status: raw.status,
       responseTime: raw.responseTime,
+      responseSize: utf8Bytes(raw.text).length,
+      headers: { get: nested.get, has: nested.has, toObject: nested.toObject, each: nested.each, all: nested.all },
       text: function () { return raw.text; },
       json: function () { return JSON.parse(raw.text); },
     };
-    if (cb) cb(null, res);
+    Object.defineProperty(res, 'to', { get: function () { return pm.expect(res); } });
+    if (typeof cb === 'function') { cb(null, res); return; }
+    return Promise.resolve(res);
   };
+
+  // ---- Buffer (utf8 / base64 / hex / latin1) --------------------------------
+  function GoldenBuffer(bytes) {
+    this.bytes = bytes;
+    this.length = bytes.length;
+  }
+  GoldenBuffer.prototype.toString = function (encoding) {
+    var bytes = this.bytes;
+    switch (String(encoding || 'utf8').toLowerCase()) {
+      case 'base64': return btoa(String.fromCharCode.apply(null, bytes));
+      case 'hex': return bytes.map(function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join('');
+      case 'latin1':
+      case 'binary': return String.fromCharCode.apply(null, bytes);
+      default: return utf8Text(bytes);
+    }
+  };
+  GoldenBuffer.prototype.toJSON = function () { return { type: 'Buffer', data: this.bytes.slice() }; };
+  var BufferShim = {
+    from: function (input, encoding) {
+      if (input instanceof GoldenBuffer) return new GoldenBuffer(input.bytes.slice());
+      if (Array.isArray(input)) return new GoldenBuffer(input.map(function (b) { return b & 255; }));
+      var text = String(input);
+      switch (String(encoding || 'utf8').toLowerCase()) {
+        case 'base64': return new GoldenBuffer(atob(text).split('').map(function (c) { return c.charCodeAt(0); }));
+        case 'hex': return new GoldenBuffer((text.match(/../g) || []).map(function (pair) { return parseInt(pair, 16); }));
+        case 'latin1':
+        case 'binary': return new GoldenBuffer(text.split('').map(function (c) { return c.charCodeAt(0) & 255; }));
+        default: return new GoldenBuffer(utf8Bytes(text));
+      }
+    },
+    byteLength: function (text) { return utf8Bytes(String(text)).length; },
+    isBuffer: function (value) { return value instanceof GoldenBuffer; },
+    concat: function (buffers) {
+      return new GoldenBuffer(buffers.reduce(function (all, b) { return all.concat(b.bytes); }, []));
+    },
+  };
+  defineGlobal('Buffer', BufferShim);
+
+  // ---- schema validators backed by the built-in draft-07 subset --------------
+  var tv4Shim = {
+    error: null,
+    validate: function (data, schema) {
+      var errors = validateSchema(schema, data, '$', schema);
+      tv4Shim.error = errors.length ? { message: errors[0] } : null;
+      return errors.length === 0;
+    },
+    validateResult: function (data, schema) {
+      var errors = validateSchema(schema, data, '$', schema);
+      return { valid: errors.length === 0, error: errors.length ? { message: errors[0] } : null };
+    },
+    validateMultiple: function (data, schema) {
+      var errors = validateSchema(schema, data, '$', schema);
+      return { valid: errors.length === 0, errors: errors.map(function (m) { return { message: m }; }) };
+    },
+  };
+  function AjvShim() { this.errors = null; }
+  AjvShim.prototype.compile = function (schema) {
+    var validate = function (data) {
+      var errors = validateSchema(schema, data, '$', schema);
+      validate.errors = errors.length ? errors.map(function (m) { return { message: m }; }) : null;
+      return errors.length === 0;
+    };
+    validate.errors = null;
+    return validate;
+  };
+  AjvShim.prototype.validate = function (schema, data) {
+    var validate = this.compile(schema);
+    var valid = validate(data);
+    this.errors = validate.errors;
+    return valid;
+  };
+  AjvShim.prototype.errorsText = function (errors) {
+    return (errors || this.errors || []).map(function (e) { return e.message; }).join(', ');
+  };
+
+  require.define('chai', function () { return chai; });
+  require.define('atob', function () { return atob; });
+  require.define('btoa', function () { return btoa; });
+  require.define('buffer', function () { return { Buffer: BufferShim }; });
+  require.define('tv4', function () { return tv4Shim; });
+  require.define('ajv', function () { return AjvShim; });
+  delete require.define;
+  defineGlobal('tv4', tv4Shim);
+  defineLazyGlobal('_', function () { return require('lodash'); });
+  defineLazyGlobal('CryptoJS', function () { return require('crypto-js'); });
 })();

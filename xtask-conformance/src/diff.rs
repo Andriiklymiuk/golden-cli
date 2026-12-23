@@ -41,6 +41,15 @@ pub fn diff(fixture: &str, oracle: &NormRun, golden: &NormRun) -> Vec<Divergence
                 ),
             });
         }
+        if o.script_failed != g.script_failed {
+            out.push(Divergence {
+                fixture: fixture.into(),
+                detail: format!(
+                    "req '{}' script error: oracle={} golden={}",
+                    o.name, o.script_failed, g.script_failed
+                ),
+            });
+        }
         if o.assertions != g.assertions {
             out.push(Divergence {
                 fixture: fixture.into(),
@@ -68,6 +77,7 @@ mod tests {
                     .into_iter()
                     .map(|(n, p)| (n.to_string(), p))
                     .collect(),
+                script_failed: false,
             }],
         }
     }

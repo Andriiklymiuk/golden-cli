@@ -35,13 +35,20 @@ impl Reporter for JunitReporter {
                     collection.name.clone()
                 };
                 let (tests, failures, errors) = suite_counts(&iteration.requests);
+                let skipped = skipped_count(&iteration.requests);
+                let skipped_attribute = if skipped > 0 {
+                    format!(" skipped=\"{skipped}\"")
+                } else {
+                    String::new()
+                };
                 writeln!(
                     out,
-                    "  <testsuite name=\"{}\" tests=\"{}\" failures=\"{}\" errors=\"{}\">",
+                    "  <testsuite name=\"{}\" tests=\"{}\" failures=\"{}\" errors=\"{}\"{}>",
                     escape_attr(&suite_name),
                     tests,
                     failures,
-                    errors
+                    errors,
+                    skipped_attribute
                 )?;
                 for req in &iteration.requests {
                     write_request(out, req)?;
@@ -77,6 +84,19 @@ fn suite_counts(requests: &[RequestResult]) -> (usize, usize, usize) {
     (tests, failures, errors)
 }
 
+fn skipped_count(requests: &[RequestResult]) -> usize {
+    requests
+        .iter()
+        .map(|req| {
+            if req.assertions.is_empty() {
+                usize::from(req.skipped)
+            } else {
+                req.assertions.iter().filter(|a| a.skipped).count()
+            }
+        })
+        .sum()
+}
+
 fn write_request(out: &mut dyn Write, req: &RequestResult) -> io::Result<()> {
     let secs = req.time_ms as f64 / 1000.0;
     if req.assertions.is_empty() {
@@ -96,6 +116,9 @@ fn write_request(out: &mut dyn Write, req: &RequestResult) -> io::Result<()> {
                 escape_text(err)
             )?;
         }
+        if req.skipped {
+            writeln!(out, "      <skipped/>")?;
+        }
         writeln!(out, "    </testcase>")?;
     } else {
         for a in &req.assertions {
@@ -114,6 +137,9 @@ fn write_request(out: &mut dyn Write, req: &RequestResult) -> io::Result<()> {
                     escape_attr(&msg),
                     escape_text(&msg)
                 )?;
+            }
+            if a.skipped {
+                writeln!(out, "      <skipped/>")?;
             }
             writeln!(out, "    </testcase>")?;
         }
@@ -152,6 +178,7 @@ mod tests {
                     index: 1,
                     requests: vec![
                         RequestResult {
+                            skipped: false,
                             logs: Vec::new(),
                             name: "login".into(),
                             method: "POST".into(),
@@ -159,6 +186,7 @@ mod tests {
                             status: Some(200),
                             time_ms: 12,
                             assertions: vec![Assertion {
+                                skipped: false,
                                 name: "status is 200".into(),
                                 passed: true,
                                 error: None,
@@ -166,6 +194,7 @@ mod tests {
                             error: None,
                         },
                         RequestResult {
+                            skipped: false,
                             logs: Vec::new(),
                             name: "me".into(),
                             method: "GET".into(),
@@ -173,6 +202,7 @@ mod tests {
                             status: Some(500),
                             time_ms: 8,
                             assertions: vec![Assertion {
+                                skipped: false,
                                 name: "status < 400".into(),
                                 passed: false,
                                 error: Some("expected < 400 got 500".into()),
@@ -229,6 +259,19 @@ mod tests {
     fn escapes_xml_special_chars_in_suite_name() {
         let out = render(&sample());
         assert!(out.contains("Sample &amp; Co"), "{out}");
+    }
+
+    #[test]
+    fn skipped_test_and_skipped_request_carry_a_skipped_element() {
+        let mut r = sample();
+        r.collections[0].iterations[0].requests[0].assertions[0].skipped = true;
+        let skipped_request = &mut r.collections[0].iterations[0].requests[1];
+        skipped_request.status = None;
+        skipped_request.skipped = true;
+        skipped_request.assertions.clear();
+        let out = render(&r);
+        assert_eq!(out.matches("<skipped/>").count(), 2, "{out}");
+        assert!(out.contains("skipped=\"2\""), "suite count missing:\n{out}");
     }
 
     #[test]

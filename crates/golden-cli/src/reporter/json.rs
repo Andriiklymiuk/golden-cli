@@ -34,6 +34,7 @@ mod tests {
                 iterations: vec![Iteration {
                     index: 1,
                     requests: vec![RequestResult {
+                        skipped: false,
                         logs: Vec::new(),
                         name: "login".into(),
                         method: "POST".into(),
@@ -41,6 +42,7 @@ mod tests {
                         status: Some(200),
                         time_ms: 12,
                         assertions: vec![Assertion {
+                            skipped: false,
                             name: "status is 200".into(),
                             passed: true,
                             error: None,

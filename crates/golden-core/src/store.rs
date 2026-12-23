@@ -243,6 +243,7 @@ fn percent_decode(s: &str) -> String {
 /// The text is stored as `serde_json::Value::String` to match the Postman on-disk format.
 pub fn set_raw_body(items: &mut [Item], path: &[usize], raw: &str) -> Result<(), String> {
     request_at_path_mut(items, path)?.body = Some(Body {
+        options: None,
         mode: "raw".to_string(),
         raw: Some(serde_json::Value::String(raw.to_string())),
         graphql: None,
@@ -267,6 +268,7 @@ pub fn set_graphql_body(
         _ => None,
     };
     request_at_path_mut(items, path)?.body = Some(Body {
+        options: None,
         mode: "graphql".to_string(),
         raw: None,
         graphql: Some(Graphql {

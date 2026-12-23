@@ -440,11 +440,13 @@ mod tests {
         let mut app = make_app(J);
         app.last_assertions = vec![
             Assertion {
+                skipped: false,
                 name: "status 200".into(),
                 passed: true,
                 error: None,
             },
             Assertion {
+                skipped: false,
                 name: "has id".into(),
                 passed: false,
                 error: Some("expected id".into()),
@@ -537,11 +539,13 @@ mod tests {
         let mut app = make_app(J);
         app.last_assertions = vec![
             Assertion {
+                skipped: false,
                 name: "status 200".into(),
                 passed: true,
                 error: None,
             },
             Assertion {
+                skipped: false,
                 name: "has id".into(),
                 passed: false,
                 error: Some("expected id".into()),

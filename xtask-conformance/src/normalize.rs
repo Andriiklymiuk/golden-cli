@@ -9,6 +9,16 @@ pub struct NormRequest {
     pub status: Option<u16>,
     /// (assertion name, passed) pairs, in order.
     pub assertions: Vec<(String, bool)>,
+    /// A script threw outside any assertion.
+    pub script_failed: bool,
+}
+
+pub fn assertion_label(name: &str, skipped: bool) -> String {
+    if skipped {
+        format!("{name} [skipped]")
+    } else {
+        name.to_string()
+    }
 }
 
 /// A whole collection run, flattened (iteration 1 only; corpus uses 1 iteration).
@@ -29,8 +39,9 @@ pub fn from_golden(result: &golden_core::result::RunResult) -> NormRun {
                     assertions: r
                         .assertions
                         .iter()
-                        .map(|a| (a.name.clone(), a.passed))
+                        .map(|a| (assertion_label(&a.name, a.skipped), a.passed))
                         .collect(),
+                    script_failed: r.error.is_some() && r.status.is_some(),
                 });
             }
         }
@@ -52,6 +63,7 @@ mod tests {
                 iterations: vec![Iteration {
                     index: 1,
                     requests: vec![RequestResult {
+                        skipped: false,
                         logs: Vec::new(),
                         name: "r".into(),
                         method: "GET".into(),
@@ -60,11 +72,13 @@ mod tests {
                         time_ms: 1,
                         assertions: vec![
                             Assertion {
+                                skipped: false,
                                 name: "ok".into(),
                                 passed: true,
                                 error: None,
                             },
                             Assertion {
+                                skipped: false,
                                 name: "bad".into(),
                                 passed: false,
                                 error: Some("e".into()),

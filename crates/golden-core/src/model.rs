@@ -85,6 +85,91 @@ impl Url {
             Url::Parsed { raw, .. } => raw,
         }
     }
+
+    /// The URL as sent: `:name` path variables filled in, disabled query parameters dropped.
+    pub fn effective(&self) -> std::borrow::Cow<'_, str> {
+        let Url::Parsed { raw, extra } = self else {
+            return std::borrow::Cow::Borrowed(self.raw());
+        };
+        let mut out = std::borrow::Cow::Borrowed(raw.as_str());
+        if let Some(variables) = extra.get("variable").and_then(|v| v.as_array()) {
+            for variable in variables {
+                let Some(key) = variable.get("key").and_then(|k| k.as_str()) else {
+                    continue;
+                };
+                let value = match variable.get("value") {
+                    Some(serde_json::Value::String(text)) => text.clone(),
+                    Some(serde_json::Value::Null) | None => String::new(),
+                    Some(other) => other.to_string(),
+                };
+                if let Some(filled) = fill_path_variable(&out, key, &value) {
+                    out = std::borrow::Cow::Owned(filled);
+                }
+            }
+        }
+        if let Some(query) = extra.get("query").and_then(|q| q.as_array()) {
+            for parameter in query {
+                let disabled = parameter
+                    .get("disabled")
+                    .and_then(|d| d.as_bool())
+                    .unwrap_or(false);
+                let Some(key) = parameter.get("key").and_then(|k| k.as_str()) else {
+                    continue;
+                };
+                if !disabled {
+                    continue;
+                }
+                let value = parameter.get("value").and_then(|v| v.as_str());
+                if let Some(pruned) = drop_query_parameter(&out, key, value) {
+                    out = std::borrow::Cow::Owned(pruned);
+                }
+            }
+        }
+        out
+    }
+}
+
+fn split_at_query(url: &str) -> (&str, &str) {
+    match url.find(['?', '#']) {
+        Some(position) => url.split_at(position),
+        None => (url, ""),
+    }
+}
+
+fn fill_path_variable(url: &str, key: &str, value: &str) -> Option<String> {
+    let (path, rest) = split_at_query(url);
+    let placeholder = format!(":{key}");
+    if !path.split('/').any(|segment| segment == placeholder) {
+        return None;
+    }
+    let filled: Vec<&str> = path
+        .split('/')
+        .map(|segment| {
+            if segment == placeholder {
+                value
+            } else {
+                segment
+            }
+        })
+        .collect();
+    Some(format!("{}{rest}", filled.join("/")))
+}
+
+fn drop_query_parameter(url: &str, key: &str, value: Option<&str>) -> Option<String> {
+    let (path, rest) = split_at_query(url);
+    let query_and_fragment = rest.strip_prefix('?')?;
+    let (query, fragment) = match query_and_fragment.find('#') {
+        Some(position) => query_and_fragment.split_at(position),
+        None => (query_and_fragment, ""),
+    };
+    let mut pairs: Vec<&str> = query.split('&').collect();
+    let position = pairs.iter().position(|pair| {
+        let (pair_key, pair_value) = pair.split_once('=').unwrap_or((pair, ""));
+        pair_key == key && value.is_none_or(|expected| expected == pair_value)
+    })?;
+    pairs.remove(position);
+    let separator = if pairs.is_empty() { "" } else { "?" };
+    Some(format!("{path}{separator}{}{fragment}", pairs.join("&")))
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -116,6 +201,15 @@ pub struct Body {
     /// Form fields (Postman body.mode = "urlencoded").
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub urlencoded: Vec<UrlencodedField>,
+    /// Kept as-is so it round-trips; `options.raw.language` picks the content type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<serde_json::Value>,
+}
+
+impl Body {
+    pub fn raw_language(&self) -> Option<&str> {
+        self.options.as_ref()?.get("raw")?.get("language")?.as_str()
+    }
 }
 
 /// An application/x-www-form-urlencoded field.
@@ -175,6 +269,51 @@ pub struct Script {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parsed_url(json: &str) -> Url {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn effective_url_fills_path_variables() {
+        let url = parsed_url(
+            r#"{ "raw": "{{base}}/users/:id/posts/:postId?expand=:id",
+                 "variable": [{ "key": "id", "value": "42" }, { "key": "postId", "value": "{{post}}" }] }"#,
+        );
+        assert_eq!(
+            url.effective(),
+            "{{base}}/users/42/posts/{{post}}?expand=:id"
+        );
+    }
+
+    #[test]
+    fn effective_url_leaves_ports_and_unknown_placeholders_alone() {
+        let url = parsed_url(
+            r#"{ "raw": "http://host:8080/a/:missing", "variable": [{ "key": "id", "value": "1" }] }"#,
+        );
+        assert_eq!(url.effective(), "http://host:8080/a/:missing");
+    }
+
+    #[test]
+    fn effective_url_drops_disabled_query_parameters() {
+        let url = parsed_url(
+            r#"{ "raw": "https://x/y?a=1&b=2&c=3#top",
+                 "query": [{ "key": "a", "value": "1" }, { "key": "b", "value": "2", "disabled": true }] }"#,
+        );
+        assert_eq!(url.effective(), "https://x/y?a=1&c=3#top");
+        let only = parsed_url(
+            r#"{ "raw": "https://x/y?b=2", "query": [{ "key": "b", "value": "2", "disabled": true }] }"#,
+        );
+        assert_eq!(only.effective(), "https://x/y");
+    }
+
+    #[test]
+    fn body_options_round_trip_and_expose_the_raw_language() {
+        let json = r#"{"mode":"raw","raw":"{}","options":{"raw":{"language":"json"}}}"#;
+        let body: Body = serde_json::from_str(json).unwrap();
+        assert_eq!(body.raw_language(), Some("json"));
+        assert_eq!(serde_json::to_string(&body).unwrap(), json);
+    }
 
     #[test]
     fn round_trip_preserves_script_type_variable_type_and_absent_graphql_vars() {

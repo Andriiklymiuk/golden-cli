@@ -120,6 +120,7 @@ fn replay(ws: &std::path::Path, index: usize) -> i32 {
             })
             .collect(),
         body: e.request_body.clone().map(|raw| Body {
+            options: None,
             mode: "raw".into(),
             raw: Some(serde_json::Value::String(raw)),
             graphql: None,

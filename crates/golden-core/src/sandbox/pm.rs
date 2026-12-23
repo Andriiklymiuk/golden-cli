@@ -9,7 +9,12 @@ use std::sync::OnceLock;
 use rquickjs::{qjs, Context, Ctx, Function, Object, Runtime, Value};
 
 use crate::http::HttpConfig;
-use crate::sandbox::{JsEngine, RequestView, ResponseView, Scope, ScopeOp, ScriptOutcome};
+use crate::sandbox::{
+    JsEngine, RequestPatch, RequestView, ResponseView, Scope, ScopeOp, ScriptOutcome,
+};
+
+/// Longest a script may keep itself alive with timers.
+const TIMER_BUDGET: std::time::Duration = std::time::Duration::from_secs(30);
 
 const CONSOLE_JS: &str = r#"
 var console = (function() {
@@ -45,13 +50,15 @@ fn prelude_source() -> String {
              'uuid': function () {{ return ({UUID}); }}\n\
            }};\n\
            var loaded = {{}};\n\
-           return function (name) {{\n\
+           function load(name) {{\n\
              if (!Object.prototype.hasOwnProperty.call(factories, name)) {{\n\
                throw \"Cannot find module '\" + name + \"'\";\n\
              }}\n\
              if (!Object.prototype.hasOwnProperty.call(loaded, name)) loaded[name] = factories[name]();\n\
              return loaded[name];\n\
-           }};\n\
+           }}\n\
+           load.define = function (name, factory) {{ factories[name] = factory; }};\n\
+           return load;\n\
          }})();\n\
          {chai}\n\
          {prelude}",
@@ -67,6 +74,7 @@ struct Collector {
     mutations: Vec<ScopeOp>,
     logs: Vec<String>,
     next_request: Option<Option<String>>,
+    skip_request: bool,
 }
 
 static PRELUDE_BYTECODE: OnceLock<Vec<u8>> = OnceLock::new();
@@ -190,25 +198,35 @@ impl JsEngine for RquickJsEngine {
         };
 
         let mut error: Option<String> = None;
+        let mut request_patch = None;
 
         ctx.with(|ctx| {
             if let Err(e) = install_console(&ctx, collector.clone()) {
                 error = Some(format!("console install failed: {e}"));
                 return;
             }
-            // pm.* + require are installed by later tasks; pass through the inputs now.
             if let Err(e) = install_pm(&ctx, collector.clone(), vars, request, response, cfg) {
                 error = Some(format!("pm install failed: {e}"));
                 return;
             }
-            // Evaluate the script. A throw / syntax error becomes the outcome error.
             if let Err(e) = ctx.eval::<(), _>(script) {
                 error = Some(js_error_string(&ctx, e));
+                return;
+            }
+            if let Err(e) = settle(&ctx) {
+                error = Some(e);
+                return;
+            }
+            match ctx.eval::<String, _>("__pm_finish()") {
+                Ok(report) => {
+                    request_patch = serde_json::from_str::<serde_json::Value>(&report)
+                        .ok()
+                        .and_then(|report| RequestPatch::from_json(report.get("patch")?));
+                }
+                Err(e) => error = Some(js_error_string(&ctx, e)),
             }
         });
 
-        // The collector Rc may still be referenced by JS function closures held
-        // in the context. We extract the data by borrowing rather than unwrapping.
         let c = collector.borrow();
         ScriptOutcome {
             assertions: c.assertions.clone(),
@@ -216,7 +234,32 @@ impl JsEngine for RquickJsEngine {
             logs: c.logs.clone(),
             error,
             next_request: c.next_request.clone(),
+            request_patch,
+            skip_request: c.skip_request,
         }
+    }
+}
+
+fn settle(ctx: &Ctx<'_>) -> Result<(), String> {
+    let started = std::time::Instant::now();
+    loop {
+        while ctx.execute_pending_job() {}
+        let delay_ms: f64 = ctx
+            .eval("__pm_timer_delay()")
+            .map_err(|e| js_error_string(ctx, e))?;
+        if delay_ms < 0.0 {
+            return Ok(());
+        }
+        let delay = std::time::Duration::from_millis(delay_ms as u64);
+        if started.elapsed() + delay > TIMER_BUDGET {
+            return Err(format!(
+                "script timers ran past {} s",
+                TIMER_BUDGET.as_secs()
+            ));
+        }
+        std::thread::sleep(delay);
+        ctx.eval::<(), _>("__pm_timer_fire()")
+            .map_err(|e| js_error_string(ctx, e))?;
     }
 }
 
@@ -320,7 +363,7 @@ fn install_pm(
         let col = collector.clone();
         let record = Function::new(
             ctx.clone(),
-            move |name: String, passed: bool, error: Value<'_>| {
+            move |name: String, passed: bool, error: Value<'_>, skipped: bool| {
                 let err_msg = if error.is_null() || error.is_undefined() {
                     None
                 } else if let Some(s) = error.as_string() {
@@ -332,6 +375,7 @@ fn install_pm(
                     name,
                     passed,
                     error: err_msg,
+                    skipped,
                 });
             },
         )?;
@@ -348,6 +392,14 @@ fn install_pm(
             hdrs.set(k.as_str(), v.clone())?;
         }
         rq.set("__headers", hdrs)?;
+        let header_list = rquickjs::Array::new(ctx.clone())?;
+        for (index, (k, v)) in request.headers.iter().enumerate() {
+            let pair = rquickjs::Array::new(ctx.clone())?;
+            pair.set(0, k.as_str())?;
+            pair.set(1, v.as_str())?;
+            header_list.set(index, pair)?;
+        }
+        rq.set("__header_list", header_list)?;
         match &request.body {
             Some(b) => rq.set("body", b.clone())?,
             None => rq.set("body", rquickjs::Undefined)?,
@@ -363,10 +415,16 @@ fn install_pm(
         rs.set("text", r.body.clone())?;
         rs.set("responseTime", r.time_ms as f64)?;
         let hdrs = Object::new(ctx.clone())?;
-        for (k, v) in &r.headers {
+        let header_list = rquickjs::Array::new(ctx.clone())?;
+        for (index, (k, v)) in r.headers.iter().enumerate() {
             hdrs.set(k.to_ascii_lowercase().as_str(), v.clone())?;
+            let pair = rquickjs::Array::new(ctx.clone())?;
+            pair.set(0, k.as_str())?;
+            pair.set(1, v.as_str())?;
+            header_list.set(index, pair)?;
         }
         rs.set("__headers", hdrs)?;
+        rs.set("__header_list", header_list)?;
         ctx.globals().set("__pm_response", rs)?;
     }
 
@@ -377,6 +435,20 @@ fn install_pm(
             vmap.set(k.as_str(), v.clone())?;
         }
         ctx.globals().set("__pm_vars", vmap)?;
+
+        let typed = Object::new(ctx.clone())?;
+        for (k, json) in &request.typed_vars {
+            if let Ok(value) = ctx.json_parse(json.as_str()) {
+                typed.set(k.as_str(), value)?;
+            }
+        }
+        ctx.globals().set("__pm_typed", typed)?;
+
+        let cookies = Object::new(ctx.clone())?;
+        for (name, value) in &request.cookies {
+            cookies.set(name.as_str(), value.clone())?;
+        }
+        ctx.globals().set("__pm_cookies", cookies)?;
     }
 
     // ---- pm.info + pm.iterationData inputs ----
@@ -386,7 +458,15 @@ fn install_pm(
         info.set("requestId", request.name.clone())?;
         info.set("iteration", request.iteration as f64)?;
         info.set("iterationCount", request.iteration_count as f64)?;
+        let event_name = if response.is_some() {
+            "test"
+        } else {
+            "prerequest"
+        };
+        info.set("eventName", event_name)?;
         ctx.globals().set("__pm_info", info)?;
+        ctx.globals()
+            .set("__pm_location", request.location.clone())?;
 
         let data = Object::new(ctx.clone())?;
         for (k, v) in &request.data {
@@ -409,12 +489,25 @@ fn install_pm(
         ctx.globals().set("__pm_set_next", set_next)?;
     }
 
-    // ---- native mutation recorder: __pm_mutate(op, scope, key, value|null) ----
+    {
+        let col = collector.clone();
+        let skip = Function::new(ctx.clone(), move || {
+            col.borrow_mut().skip_request = true;
+        })?;
+        ctx.globals().set("__pm_skip", skip)?;
+
+        let dynamic = Function::new(ctx.clone(), |token: String| -> Option<String> {
+            crate::subst::resolve_dynamic(&token)
+        })?;
+        ctx.globals().set("__pm_dynamic", dynamic)?;
+    }
+
+    // ---- native mutation recorder: __pm_mutate(op, scope, key, value|null, json|null) ----
     {
         let col = collector.clone();
         let mutate = Function::new(
             ctx.clone(),
-            move |op: String, scope: String, key: String, value: Value<'_>| {
+            move |op: String, scope: String, key: String, value: Value<'_>, json: Value<'_>| {
                 let sc = match scope.as_str() {
                     "environment" => Scope::Environment,
                     "globals" => Scope::Globals,
@@ -435,6 +528,7 @@ fn install_pm(
                         scope: sc,
                         key,
                         value: val_str.unwrap_or_default(),
+                        json: json.as_string().and_then(|s| s.to_string().ok()),
                     }
                 };
                 col.borrow_mut().mutations.push(m);
@@ -494,6 +588,7 @@ fn install_pm(
                     })
                     .collect(),
                 body: body.map(|raw| crate::model::Body {
+                    options: None,
                     mode: "raw".into(),
                     raw: Some(serde_json::Value::String(raw)),
                     graphql: None,
@@ -516,9 +611,11 @@ fn install_pm(
                         .unwrap_or("");
                     let status_escaped =
                         serde_json::to_string(status_text).unwrap_or_else(|_| "\"\"".to_string());
+                    let headers =
+                        serde_json::to_string(&resp.headers).unwrap_or_else(|_| "[]".to_string());
                     format!(
-                        r#"{{"code":{},"status":{},"responseTime":{},"text":{},"__error":null}}"#,
-                        resp.status, status_escaped, resp.time_ms, text_escaped,
+                        r#"{{"code":{},"status":{},"responseTime":{},"text":{},"headers":{},"__error":null}}"#,
+                        resp.status, status_escaped, resp.time_ms, text_escaped, headers,
                     )
                 }
                 Err(e) => {
@@ -855,7 +952,7 @@ mod tests {
         assert!(out.error.is_none(), "{:?}", out.error);
         assert_eq!(out.mutations.len(), 5);
         let set_post = out.mutations.iter().any(|m| matches!(m,
-            ScopeOp::Set { scope: Scope::Collection, key, value } if key == "postId" && value == "7"));
+            ScopeOp::Set { scope: Scope::Collection, key, value, .. } if key == "postId" && value == "7"));
         assert!(set_post);
         let unset = out.mutations.iter().any(|m| {
             matches!(m,
