@@ -24,6 +24,7 @@ Examples:
   golden run --parallel 4                 four collection files at a time
   golden run --snapshot                   fail when a response differs from the saved one
   golden run --watch                      run again on every save
+  golden run --changed=origin/main        only the requests this branch changed
   golden list --json                      every request with its id, file and line
   golden send \"My API\" \"Login\"            one request, with its response
   golden doctor                           what is missing before a run";
@@ -191,6 +192,12 @@ pub struct RunArgs {
     /// Run only the requests that failed the last time they ran from this folder.
     #[arg(long)]
     pub failed: bool,
+
+    /// Run only the requests whose definition differs from a git ref (HEAD
+    /// when no ref is given; write `--changed=origin/main` for another). A
+    /// request that sets a variable a changed one reads runs too.
+    #[arg(long, value_name = "REF", num_args = 0..=1, require_equals = true, default_missing_value = "HEAD")]
+    pub changed: Option<String>,
 
     /// Keep running: run again whenever a collection, the data file or a
     /// `.env` file changes. Ctrl-C stops.

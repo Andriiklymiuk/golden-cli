@@ -2,6 +2,7 @@
 //!
 //! Two binaries (`golden` and `gr`) share this one entrypoint via `src/bin/`.
 
+pub mod changed;
 pub mod cli;
 pub mod commands;
 pub mod discovery;

@@ -78,6 +78,33 @@ pub(crate) fn execute_once(args: &RunArgs, collections_override: &[String]) -> i
     } else {
         expand_paths(&workspace, &args.paths)
     };
+    let only_failed = match &args.changed {
+        None => only_failed,
+        Some(reference) => {
+            let changed = match crate::changed::requests_to_run(&workspace, reference, &files) {
+                Ok(changed) => changed,
+                Err(e) => {
+                    eprintln!("golden: {e}");
+                    return FATAL;
+                }
+            };
+            if changed.is_empty() && !files.is_empty() {
+                eprintln!("golden: no request changed since {reference}. Nothing to run.");
+                return report_empty_run(args);
+            }
+            Some(match only_failed {
+                None => changed,
+                Some(failed) => changed
+                    .into_iter()
+                    .filter_map(|(file, ids)| {
+                        let both: HashSet<String> =
+                            ids.intersection(failed.get(&file)?).cloned().collect();
+                        (!both.is_empty()).then_some((file, both))
+                    })
+                    .collect(),
+            })
+        }
+    };
     if let Some(failed) = &only_failed {
         let found_any = !files.is_empty();
         files.retain(|file| failed.contains_key(&file_label(&workspace, file)));

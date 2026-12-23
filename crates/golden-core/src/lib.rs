@@ -1,6 +1,7 @@
 //! golden-core: read Postman v2.1 collections, resolve variables, send HTTP, run them.
 
 pub mod auth;
+pub mod changed;
 pub mod curl;
 pub mod data;
 pub mod download;
