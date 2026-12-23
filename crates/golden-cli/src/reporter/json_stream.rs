@@ -42,6 +42,17 @@ pub fn request_line(collection: &str, iteration: u32, request: &RequestResult) -
         .to_string()
 }
 
+/// As `request_line`, naming the file too: parallel collections interleave, and two files may share a name.
+pub fn request_line_in_file(
+    collection: &str,
+    file: &Path,
+    iteration: u32,
+    request: &RequestResult,
+) -> String {
+    json!({"type": "request", "collection": collection, "file": file.display().to_string(), "iteration": iteration, "request": request})
+        .to_string()
+}
+
 /// `{"type":"done",...}`: emitted once after ALL files, with the merged
 /// RunResult serialized verbatim (same shape as the plain json reporter).
 pub fn done_line(result: &RunResult) -> String {

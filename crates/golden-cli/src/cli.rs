@@ -21,6 +21,7 @@ Examples:
   golden run collections/api.json -e staging
   golden run --filter 'Users/*' --bail    one folder, stop at the first failure
   golden run --failed                     only what failed last time
+  golden run --parallel 4                 four collection files at a time
   golden list --json                      every request with its id, file and line
   golden send \"My API\" \"Login\"            one request, with its response
   golden doctor                           what is missing before a run";
@@ -188,6 +189,11 @@ pub struct RunArgs {
     /// Run only the requests that failed in the last run from this folder.
     #[arg(long)]
     pub failed: bool,
+
+    /// Run up to N collection files at the same time. Each keeps its own
+    /// variables and cookies; reports stay in file order.
+    #[arg(short = 'j', long, value_name = "N", default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+    pub parallel: u32,
 }
 
 #[derive(Debug, Args)]

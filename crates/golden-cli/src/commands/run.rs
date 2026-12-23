@@ -5,6 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 use golden_core::env::resolve;
 use golden_core::http::HttpConfig;
@@ -28,7 +30,7 @@ struct RunContext<'a> {
     cfg: HttpConfig,
     data: Vec<HashMap<String, String>>,
     only_failed: Option<HashMap<String, HashSet<String>>>,
-    env_warned: std::cell::Cell<bool>,
+    env_warned: AtomicBool,
 }
 
 /// Execute the run command. Returns the process exit code.
@@ -117,7 +119,7 @@ pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
         cfg,
         data,
         only_failed,
-        env_warned: std::cell::Cell::new(false),
+        env_warned: AtomicBool::new(false),
     };
 
     // json-stream owns the whole output stream (NDJSON), so it cannot be
@@ -128,9 +130,19 @@ pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
         eprintln!("golden: --reporter json-stream cannot be combined with other reporters");
         return FATAL;
     }
-    let outcome = if streaming {
+    let live_pretty = kinds == [ReporterKind::Pretty] && args.output.is_none();
+    let outcome = if args.parallel > 1 && files.len() > 1 {
+        let style = if streaming {
+            ParallelOutput::Stream
+        } else if live_pretty {
+            ParallelOutput::Pretty
+        } else {
+            ParallelOutput::Collected
+        };
+        execute_parallel(&context, &files, style)
+    } else if streaming {
         execute_stream(&context, &files)
-    } else if kinds == [ReporterKind::Pretty] && args.output.is_none() {
+    } else if live_pretty {
         execute_pretty_live(&context, &files)
     } else {
         execute_collected(&context, &files)
@@ -344,6 +356,214 @@ fn execute_stream(context: &RunContext<'_>, files: &[PathBuf]) -> Result<RunResu
     Ok(merged)
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum ParallelOutput {
+    /// Each collection's text is held back and printed whole, in file order.
+    Pretty,
+    /// Request events are written as they happen; each names its file.
+    Stream,
+    Collected,
+}
+
+struct FinishedCollection {
+    index: usize,
+    text: Vec<u8>,
+    result: RunResult,
+}
+
+fn execute_parallel(
+    context: &RunContext<'_>,
+    files: &[PathBuf],
+    style: ParallelOutput,
+) -> Result<RunResult, i32> {
+    let args = context.args;
+    let mut queue = Vec::with_capacity(files.len());
+    for file in files {
+        match load(file) {
+            Ok(loaded) => queue.push(Mutex::new(Some(loaded))),
+            Err(e) => {
+                eprintln!("golden: {e}");
+                return Err(FATAL);
+            }
+        }
+    }
+
+    let stream_out: Option<Mutex<Box<dyn Write + Send>>> = if style == ParallelOutput::Stream {
+        let sink: Box<dyn Write + Send> = match &args.output {
+            Some(path) => match File::create(path) {
+                Ok(file) => Box::new(file),
+                Err(e) => {
+                    eprintln!("golden: cannot create output file '{path}': {e}");
+                    return Err(FATAL);
+                }
+            },
+            None => Box::new(io::stdout()),
+        };
+        Some(Mutex::new(sink))
+    } else {
+        None
+    };
+
+    let color = supports_color();
+    let multi = if context.data.is_empty() {
+        args.iterations > 1
+    } else {
+        context.data.len() > 1
+    };
+    let next = AtomicUsize::new(0);
+    let stop = AtomicBool::new(false);
+    let started = std::time::Instant::now();
+    let workers = (args.parallel as usize).min(files.len());
+    let (finished_tx, finished_rx) = std::sync::mpsc::channel::<FinishedCollection>();
+
+    let mut merged = RunResult::default();
+    let mut write_err: Option<io::Error> = None;
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            let finished_tx = finished_tx.clone();
+            let (queue, next, stop, stream_out) = (&queue, &next, &stop, &stream_out);
+            scope.spawn(move || loop {
+                if stop.load(Ordering::SeqCst) {
+                    return;
+                }
+                let index = next.fetch_add(1, Ordering::SeqCst);
+                let Some(slot) = queue.get(index) else {
+                    return;
+                };
+                let Some(loaded) = slot.lock().ok().and_then(|mut slot| slot.take()) else {
+                    return;
+                };
+                let finished = run_for_parallel(
+                    context,
+                    loaded,
+                    index,
+                    style,
+                    stream_out.as_ref(),
+                    color,
+                    multi,
+                );
+                let failed = finished.result.totals.failed_assertions > 0
+                    || finished.result.totals.failed_requests > 0;
+                if args.bail && failed {
+                    stop.store(true, Ordering::SeqCst);
+                }
+                if finished_tx.send(finished).is_err() {
+                    return;
+                }
+            });
+        }
+        drop(finished_tx);
+
+        let mut waiting: std::collections::BTreeMap<usize, FinishedCollection> =
+            std::collections::BTreeMap::new();
+        let mut next_to_report = 0usize;
+        let mut out = io::stdout();
+        let mut report = |finished: FinishedCollection, merged: &mut RunResult| {
+            if write_err.is_none() && !finished.text.is_empty() {
+                write_err = out
+                    .write_all(&finished.text)
+                    .and_then(|_| out.flush())
+                    .err();
+            }
+            accumulate_result(merged, finished.result);
+        };
+        for finished in finished_rx {
+            waiting.insert(finished.index, finished);
+            while let Some(ready) = waiting.remove(&next_to_report) {
+                report(ready, &mut merged);
+                next_to_report += 1;
+            }
+        }
+        // With --bail some files never ran, so what is left has gaps in its numbering.
+        for (_, leftover) in waiting {
+            report(leftover, &mut merged);
+        }
+    });
+
+    let finish = || -> io::Result<()> {
+        if let Some(e) = write_err {
+            return Err(e);
+        }
+        match style {
+            ParallelOutput::Pretty => {
+                let mut out = io::stdout();
+                pretty::write_summary(&mut out, &merged, color)?;
+                writeln!(
+                    out,
+                    "{workers} collections at a time, {:.1}s wall time",
+                    started.elapsed().as_secs_f64()
+                )
+            }
+            ParallelOutput::Stream => match &stream_out {
+                Some(sink) => {
+                    let mut sink = sink.lock().map_err(|_| io::Error::other("output lock"))?;
+                    write_line(&mut **sink, &json_stream::done_line(&merged))
+                }
+                None => Ok(()),
+            },
+            ParallelOutput::Collected => emit(args, &merged),
+        }
+    };
+    if let Err(e) = finish() {
+        eprintln!("golden: failed to write report: {e}");
+        return Err(FATAL);
+    }
+    Ok(merged)
+}
+
+fn run_for_parallel(
+    context: &RunContext<'_>,
+    loaded: Loaded,
+    index: usize,
+    style: ParallelOutput,
+    stream_out: Option<&Mutex<Box<dyn Write + Send>>>,
+    color: bool,
+    multi: bool,
+) -> FinishedCollection {
+    let name = loaded.collection.info.name.clone();
+    let file = loaded.path.clone();
+    let label = file_label(&context.workspace, &file);
+    let mut text: Vec<u8> = Vec::new();
+    let result = match style {
+        ParallelOutput::Collected => run_one(context, loaded, None),
+        ParallelOutput::Pretty => {
+            let _ = pretty::write_collection_header(&mut text, &name, color);
+            let mut last_iteration = 0u32;
+            let mut on_request = |rr: &RequestResult, iteration: u32, _completed: usize| {
+                if multi && iteration != last_iteration {
+                    let _ = pretty::write_iteration_header(&mut text, iteration);
+                }
+                let _ = pretty::write_request(&mut text, rr, Some(&label), color, multi);
+                last_iteration = iteration;
+            };
+            let result = run_one(context, loaded, Some(&mut on_request));
+            for collection in &result.collections {
+                let _ = pretty::write_collection_footer(&mut text, collection);
+            }
+            result
+        }
+        ParallelOutput::Stream => {
+            let write = |line: String| {
+                if let Some(mut sink) = stream_out.and_then(|sink| sink.lock().ok()) {
+                    let _ = write_line(&mut **sink, &line);
+                }
+            };
+            write(json_stream::collection_line(&name, &file));
+            let mut on_request = |rr: &RequestResult, iteration: u32, _completed: usize| {
+                write(json_stream::request_line_in_file(
+                    &name, &file, iteration, rr,
+                ));
+            };
+            run_one(context, loaded, Some(&mut on_request))
+        }
+    };
+    FinishedCollection {
+        index,
+        text,
+        result,
+    }
+}
+
 /// Write one NDJSON line and flush, so consumers see it immediately.
 fn write_line(out: &mut dyn Write, line: &str) -> io::Result<()> {
     writeln!(out, "{line}")?;
@@ -371,7 +591,7 @@ fn run_one(
     );
     if let Some(env_sel) = context.args.env.as_deref() {
         let found = apply_env_override(&loaded.workspace, env_sel, &mut scopes);
-        if !found && !context.env_warned.replace(true) {
+        if !found && !context.env_warned.swap(true, Ordering::SeqCst) {
             warn_env_not_found(&loaded.workspace, env_sel);
         }
     }
