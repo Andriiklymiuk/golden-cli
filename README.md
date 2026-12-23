@@ -57,15 +57,16 @@ golden                       # no args → interactive TUI
 
 | Command                                           | What it does                                                                         |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `golden run [PATHS...]`                           | Run collections; reporters, `--filter`, `-X/--method`, `--env`, `--iterations`, `--data`, `--bail`. |
-| `golden list [PATHS...]`                          | List discovered collections + requests (`--filter`, `-X/--method`).                  |
+| `golden run [PATHS...]`                           | Run collections; reporters, `--filter`, `-X/--method`, `--env`, `--iterations`, `--data`, `--bail`, `--parallel`, `--failed`, `--changed`, `--snapshot`, `--watch`. |
+| `golden load [PATHS...]`                          | Run collections with many users at once; throughput and latency percentiles (`--users`, `--duration`, `--max-p95`). |
+| `golden list [PATHS...]`                          | List discovered collections + requests (`--filter`, `-X/--method`, `--json`).        |
 | `golden send <COLL> <REQ>`                        | Fire one request, print the response.                                                |
 | `golden curl <COLL> <REQ>`                        | Print the equivalent `curl` (`--mask` redacts secrets).                              |
 | `golden import <SOURCE>`                          | Import Postman / Thunder Client / OpenAPI 3.x / Swagger 2.0 / curl / folder.         |
 | `golden openapi [PATHS...]`                       | Export an OpenAPI 3.0 spec from the collections (`-o`, `--title`, `--server`).       |
 | `golden init`                                     | Create `collections/` and seed the sample.                                           |
 | `golden history <list\|replay N\|on\|off\|clear>` | Persisted request history.                                                           |
-| `golden doctor [--fix]`                           | Health-check the workspace; `--fix` seeds `collections/`.                            |
+| `golden doctor [--fix] [--json]`                  | Health-check the workspace; `--fix` seeds `collections/`, `--json` for a script.     |
 | `golden mcp [--read-only]`                        | Serve the collections to an AI agent over MCP (stdio). Off until you add it to a client. |
 | `golden upgrade` (alias `update`, `upd`)          | Self-update via your install method (brew / installer).                              |
 | `golden completion <shell>`                       | **Dynamic** shell completion: tab-completes collection / request / env names.       |
@@ -77,6 +78,12 @@ golden                       # no args → interactive TUI
 ```bash
 golden run collections/ --env .env.staging            # pick an environment
 golden run collections/ --filter 'Auth/*'             # only matching folders/requests
+golden run collections/ --parallel 4                  # four collection files at the same time
+golden run --failed                                   # only what failed the last time
+golden run --changed=origin/main                      # only the requests this branch changed
+golden run --snapshot                                 # compare every response with the saved one
+golden run --watch                                    # run again on every save
+golden load --users 20 --duration 30s                 # 20 users for 30 s: req/s, p50, p95, p99
 golden run collections/ -X GET                        # only GETs, a safe read-only sweep (no writes)
 golden run collections/ --data users.csv              # data-driven: one iteration per row
 golden run collections/ --reporter junit --output results.xml   # CI report
@@ -100,7 +107,16 @@ source <(COMPLETE=zsh golden)                         # dynamic tab-completion (
     golden run collections/ --reporter junit --output results.xml --timeout 15000
 ```
 
-Exit code is the contract: **`0`** all passed · **`1`** an assertion failed · **`2`** network/exec error or bad path/name · **`>2`** crash. An HTTP status of 400 or more is a failure (`2`) only on a request with no tests; when a request has tests, they decide, so a `404` your test expects is a pass. A typo'd name is `2` (fails the build), not a silent pass.
+Exit code is the contract: **`0`** all passed · **`1`** an assertion failed · **`2`** network/exec error or bad path/name · **`>2`** crash. An HTTP status of 400 or more is a failure (`2`) only on a request with no tests; when a request has tests, they decide, so a `404` your test expects is a pass. A typo'd name is `2` (fails the build), not a silent pass. `golden run --help` prints the same list with examples.
+
+More for a pipeline:
+
+```bash
+golden run collections/ --parallel 4                       # many collection files: one per worker, report in file order
+golden run collections/ --changed=origin/main              # a pull request runs only the requests it changed (fetch the ref first)
+golden run collections/ --snapshot                         # with CI set, a snapshot is never written: a missing one fails
+golden load -u 10 -d 1m --max-p95 300 --max-error-rate 1   # a latency gate against a local or private host
+```
 
 ## Drive it with an AI agent
 
@@ -120,7 +136,8 @@ npx skills add Andriiklymiuk/golden-cli
 | Skill · command             | Ask Claude...                                                                   |
 | --------------------------- | ------------------------------------------------------------------------------- |
 | `create` · `/golden-create` | _"scaffold collections for this corgi stack"_ · _"status check per service"_    |
-| `run` · `/golden-run`       | _"run the collections with JUnit output for CI"_                                |
+| `run` · `/golden-run`       | _"run the collections with JUnit output for CI"_ · _"rerun what failed"_        |
+| `load` · `/golden-load`     | _"20 users for a minute: what is the p95?"_                                     |
 | `test` · `/golden-test`     | _"assert login returns 200 and save the token"_ · _"why is this test failing?"_ |
 | `send` · `/golden-send`     | _"give me a masked curl for the create-user request"_                           |
 | `import` · `/golden-import` | _"import this OpenAPI spec as Billing API"_                                     |
@@ -133,6 +150,7 @@ npx skills add Andriiklymiuk/golden-cli
   "collections": [
     {
       "name": "Fake APIs Collection",
+      "file": "collections/sample-collection.json",
       "iterations": [
         {
           "index": 1,
@@ -146,7 +164,13 @@ npx skills add Andriiklymiuk/golden-cli
               "assertions": [
                 { "name": "Status code is 200", "passed": true, "error": null }
               ],
-              "error": null
+              "error": null,
+              "passed": true,
+              "id": "Films/Get API Root",   // folder path + name: unique in the file
+              "path": ["Films"],
+              "line": 12                    // where the request starts in the collection file
+              // on a failed request only: "failure": { "hint", "request", "response" }
+              // with --snapshot: "snapshot": "matched|written|updated|mismatch|missing"
             }
           ]
         }
@@ -163,7 +187,9 @@ npx skills add Andriiklymiuk/golden-cli
 }
 ```
 
-Read `.totals.failed_assertions` (or branch on the exit code); drill into `.collections[].iterations[].requests[].assertions[].error` for the exact failure. JUnit and TAP reporters are there too; `--output` is written even when the run fails. (Gotcha: a `--filter` matching nothing runs 0 requests and still exits 0, so check `.totals.requests`.)
+Read `.totals.failed_assertions` (or branch on the exit code); drill into `.collections[].iterations[].requests[].assertions[].error` for the exact failure. A failed request also carries `failure`: the request golden sent and the response it got (secrets masked, bodies capped) and a `hint` when golden knows the likely cause, so one read is enough. Fix, then `golden run --failed` reruns only those requests. Every field above the comments was there before 2.2; the rest is new and additive.
+
+`golden list --json` and `golden doctor --json` give the same ids, files and lines without a run. JUnit and TAP reporters are there too; `--output` is written even when the run fails. (Gotcha: a `--filter` matching nothing runs 0 requests and still exits 0. golden says so on stderr; a script checks `.totals.requests`.)
 
 </details>
 
@@ -180,15 +206,38 @@ claude mcp add golden -- golden mcp --read-only   # GET, HEAD, OPTIONS only
 { "mcpServers": { "golden": { "command": "golden", "args": ["mcp", "--read-only"] } } }
 ```
 
-Four tools: `list_collections`, `run_collections`, `send_request`, `request_curl`. Results are built for an agent: a run returns totals and one row per request, with detail only on failures; credential headers are always masked; bodies and results are size-capped; each request and each call has a timeout. `--read-only` keeps a run to safe methods and refuses a write before it is sent.
+Six tools: `list_collections`, `run_collections`, `send_request`, `request_curl`, `check_setup`, `load_test`. Results are built for an agent: a run returns totals and one row per request; a failed row adds the failed tests, the file and line of the request, and the status and body the server answered. `run_collections` also takes `failed_only`, `changed_since`, `snapshots`, `snapshot_ignore` and `parallel`. Credential headers are always masked; bodies and results are size-capped; each request and each call has a timeout. `--read-only` keeps a run to safe methods and refuses a write before it is sent. `load_test` only loads a host on this machine or a private network.
+
+## Snapshots
+
+A test for every endpoint that has none yet. The first run saves each response; later runs compare.
+
+```bash
+golden run --snapshot                          # save what is missing, compare the rest
+golden run --snapshot --snapshot-ignore updatedAt,items.*.price
+golden run --update-snapshots                  # the change is right: accept it
+```
+
+Snapshots live next to the collection in `__snapshots__/<file>.snap.json`; commit them. Values that change on every call are saved as a type, not a value: ids as `<uuid>`, times as `<date-time>` or `<timestamp>`, tokens as `<jwt>`. Edit the file by hand to loosen a field (`<any>`, `<string>`, `<number>`, `<boolean>`, `<array>`, `<object>`); an update keeps your markers. A long list keeps its first items and `<and N more items>`. When the `CI` variable is set, golden never writes a snapshot: a missing one fails the run.
+
+## Load
+
+```bash
+golden load --users 20 --duration 30s
+golden load collections/shop.json -u 50 -d 2m --ramp-up 20s --reporter json
+```
+
+Each user runs the collection top to bottom, again and again, with its own cookies, variables and connection. The table has one line per request and one for all: count, req/s, p50, p90, p95, p99, max, errors. Latency is the send-to-answer time of one request; script time is not in it. golden prints what it will do first, and refuses any host that is not this machine or a private network until you name it with `--target <host>`. `--max-p95 <ms>` and `--max-error-rate <percent>` turn it into a gate (exit 1).
 
 ## Collections & environments
 
 - **Collections** are Postman v2.1 JSON under `collections/` (also `.golden/`, `.retriever/`), the layout the [Golden Retriever](https://github.com/Andriiklymiuk/golden-retriever) extension reads/writes, so they live in git next to your code.
 - **Environments** are `.env` files (`--env <name|path>`); vars substitute into URLs/headers/bodies (`{{baseUrl}}`, `{{token}}`), plus Postman dynamic vars (`{{$guid}}`, `{{$timestamp}}`, `{{$randomEmail}}`, ...).
-- **Test scripts** run a `pm.*` / chai sandbox (assertions, `pm.environment.set` chaining, `pm.sendRequest`, `pm.variables.replaceIn`, `pm.iterationData`, `setNextRequest`, crypto, `atob`/`btoa`); a conformance suite diffs golden against newman. Response helpers: `pm.response.to.have.status(n)`, `.to.be.ok` / `.success` / `.notFound` and the other status classes, `.to.have.header(name[, value])`, `.to.have.body(text|regex)`, `.to.have.jsonBody()` and `.to.have.jsonSchema(schema)` (draft-07 subset, local `$ref`). `console.log` lines show under the request in the pretty report and as `logs` in the JSON one.
+- **Test scripts** run a `pm.*` / chai sandbox (assertions, `pm.environment.set` chaining, `pm.sendRequest`, `pm.variables.replaceIn`, `pm.iterationData`, `setNextRequest`, crypto, `atob`/`btoa`); a conformance suite diffs golden against newman. Response helpers: `pm.response.to.have.status(n)`, `.to.be.ok` / `.success` / `.notFound` and the other status classes, `.to.have.header(name[, value])`, `.to.have.body(text|regex)`, `.to.have.jsonBody()` and `.to.have.jsonSchema(schema)` (draft-07 subset, local `$ref`). `console.log` lines show under the request in the pretty report and as `logs` in the JSON one. Collections written for other runners mostly run as they are: `:name` path variables, `pm.test.skip`, the legacy `tests[...]` and `responseBody` globals, `setTimeout`, `pm.cookies`, `pm.info`, `pm.execution`, request changes made in a pre-request script, and tests in a pre-request script (they count). A gate with 52 offline requests keeps golden and the reference runner in agreement.
 - **Auth** blocks work at collection, folder and request level and inherit down the tree: `bearer`, `basic`, `apikey` (header or query), `oauth2` with a stored `accessToken`, `noauth` to switch it off. A header the request sets itself wins. For a token you have to fetch (OAuth2 client credentials), fetch it once in a collection pre-request script with `pm.sendRequest` and point a `bearer` block at the variable; `golden import` writes that for a Thunder Client collection.
-- **Bodies**: `raw`, `graphql`, `formdata` (files too) and `urlencoded`.
+- **Bodies**: `raw`, `graphql`, `formdata` (files too) and `urlencoded`. A raw JSON body gets its `Content-Type` when the request sets none.
+- **Cookies** are kept for the length of a run, so a login cookie reaches the requests after it; `--no-cookies` switches that off. Connections are reused the same way.
+- **Run again faster**: `--failed` (what failed last time; golden remembers it per collection file, outside the repo, `GOLDEN_STATE_DIR` moves it), `--changed[=<ref>]` (what differs from a git ref, plus the requests it needs variables from), `--watch` (on every save of a collection, data file or `.env`).
 
 ## Install
 

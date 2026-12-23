@@ -22,6 +22,13 @@ Run collections headlessly, local or CI. What to run + how = read from repo (`co
 | Stop at first failure | `golden run collections/ --bail` |
 | Per-request timeout | `golden run collections/ --timeout <ms>` |
 | Skip TLS verification | `golden run collections/ --insecure` |
+| Only what failed last time | `golden run --failed`; the loop after a fix |
+| Only what a branch changed | `golden run --changed=origin/main` (default ref `HEAD`); also runs the requests the changed ones need variables from |
+| Many collection files, faster | `golden run collections/ --parallel 4`; report stays in file order |
+| Compare responses with saved ones | `golden run --snapshot`; accept a change with `--update-snapshots`; skip a field with `--snapshot-ignore <field>` |
+| Run again on every save | `golden run --watch` (a person at a terminal; never in CI or from an agent: it does not exit) |
+| No cookies between requests | `golden run collections/ --no-cookies` (a run keeps them by default) |
+| What is there, without a run | `golden list --json` (ids, methods, URLs, file lines) · `golden doctor --json` (invalid files, variables with no value) |
 
 `--collections <path>` (global, repeatable) or `GOLDEN_COLLECTIONS_PATHS` overrides discovery roots. Names match a collection's `info.name` or a file path.
 
@@ -43,7 +50,11 @@ golden run collections/ --reporter pretty --reporter junit --output results.xml
 
 ## Gotchas (verified)
 
-- **Summary line:** `N requests, M failed | X assertions, Y failed | Zms`. Read N: a `--filter` that matches nothing runs **0 requests and still exits 0**. Green ≠ covered; check the count.
+- **Summary line:** `N requests, M failed | X assertions, Y failed | Zms`. Read N: a `--filter` that matches nothing runs **0 requests and still exits 0** (golden warns on stderr). Green ≠ covered; check the count.
+- **Read stderr.** Warnings go there and never change the exit code: an `--env` name that matched no file (with the names that exist), a path that does not exist, a filter with no match, what `--changed` skipped, which snapshots were written.
+- **A failed request explains itself.** In `--reporter json` it has `id` (folder path + name), `line`, and `failure` with a `hint`, the request sent and the response received (secrets masked). Read that before sending the request again.
+- **Snapshots in CI:** with `CI` set, golden never writes one; a request with no snapshot fails. Record them locally and commit `collections/__snapshots__/`.
+- **`--changed` needs git history.** In CI fetch the base ref first (`fetch-depth: 0`), or golden exits 2 and says so.
 - **`golden init`** seeds `collections/<info.name-slug>.json` (e.g. "Fake APIs Collection" → `fake-apis-collection.json`), NOT `sample-collection.json`. Prefer the `collections/` directory form so the filename never matters.
 - `--reporter json` (machine-readable) and `--reporter junit --output results.xml` (the file is written even when the run fails) are the two CI/agent outputs.
 
@@ -53,3 +64,6 @@ golden run collections/ --reporter pretty --reporter junit --output results.xml
 2. **Resolve env.** Multiple `.env*`? Ask or use the one named. Confirm it points where intended (local vs staging) before running anything sensitive.
 3. **Run.** Build the command above. Long/flaky external APIs → add `--timeout`. CI → add `--reporter junit --output results.xml`.
 4. **Report.** Surface pass/fail counts + the exit code. Exit `2` = host/network problem, not a test failure, and say so. Assertion failures → hand to the `test` skill to fix.
+5. **After a fix.** `golden run --failed` reruns only what failed; run everything once more before calling it green.
+
+For "how does it behave under load", use the `load` skill.

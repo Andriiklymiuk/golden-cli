@@ -27,10 +27,18 @@ pm.test("login returns 200 + a token", () => {
 
 ## Workflow
 
-1. **Reproduce.** `golden run collections/<file>.json --filter '<request>'` runs just the failing request; read the pretty output for the failing assertion name + actual value.
-2. **Read the script** on the request/folder/collection. Compare assertion to real response: `golden send <collection> <request>` (the `send` skill) prints the actual body/headers.
+1. **Reproduce.** `golden run --failed` runs only what failed the last time (or `--filter '<Folder>/<request>'` for one). The report shows, under the failed test, the file and line of the request, a hint, and the response it got.
+2. **Read the script** on the request/folder/collection, at that file and line. The response is already in the report (`failure.response` in `--reporter json`); `golden send <collection> <request>` (the `send` skill) is only needed for the full headers or a body past the cap.
 3. **Fix script or request.** Wrong expectation → fix the assertion. Missing chained var → set it in the upstream request's test script, reference `{{var}}`. Keep valid Postman v2.1 JSON so the VS Code extension stays synced.
-4. **Re-run to green.** `golden run ...`; confirm exit `0`. Distinguish a real assertion failure (exit `1`, fix it) from a network/exec error (exit `2`: host/timeout, not the test).
+4. **Re-run to green.** `golden run --failed`, then the whole run once; confirm exit `0`. Distinguish a real assertion failure (exit `1`, fix it) from a network/exec error (exit `2`: host/timeout, not the test).
+
+## No test yet? Snapshot it
+
+`golden run --snapshot` saves each response the first time and compares it after that, so an endpoint with no script still fails when its answer changes. Values that change on every call (ids, times, tokens) are saved as types. A field that is noise: `--snapshot-ignore <field>`. A change that is right: `--update-snapshots`. Commit `collections/__snapshots__/`.
+
+## Scripts written for other runners
+
+Most run as they are: `:name` path variables, `pm.test.skip`, `tests["name"] = bool`, `responseBody`, `setTimeout`, `pm.cookies`, `pm.info`, `pm.execution.setNextRequest`, a request changed in a pre-request script, and tests inside a pre-request script. A value set with `pm.environment.set` reads back as text unless it is an object or an array.
 
 ## Gate CI
 
