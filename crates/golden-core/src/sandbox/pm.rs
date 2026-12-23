@@ -2,21 +2,63 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ffi::{c_void, CStr, CString};
 use std::rc::Rc;
+use std::sync::OnceLock;
 
-use rquickjs::{Context, Ctx, Function, Object, Runtime, Value};
+use rquickjs::{qjs, Context, Ctx, Function, Object, Runtime, Value};
 
 use crate::http::HttpConfig;
 use crate::sandbox::{JsEngine, RequestView, ResponseView, Scope, ScopeOp, ScriptOutcome};
 
-const JS_PRELUDE: &str = concat!(
-    // chai's UMD wrapper probes for `global`/`self`/`window`; QuickJS only has
-    // `globalThis`. Alias them first so the UMD factory attaches `globalThis.chai`.
-    "var global=globalThis;var self=globalThis;var window=globalThis;\n",
-    include_str!("chai.js"),
-    "\n",
-    include_str!("prelude.js"),
-);
+const CONSOLE_JS: &str = r#"
+var console = (function() {
+    function _fmt(args) {
+        return Array.prototype.map.call(args, function(v) {
+            if (v === null) return 'null';
+            if (v === undefined) return 'undefined';
+            if (typeof v === 'object' || typeof v === 'function') {
+                try { return JSON.stringify(v); } catch(e) { return '[object]'; }
+            }
+            return String(v);
+        }).join(' ');
+    }
+    return {
+        log:   function() { __golden_log(_fmt(arguments)); },
+        info:  function() { __golden_log(_fmt(arguments)); },
+        warn:  function() { __golden_log(_fmt(arguments)); },
+        error: function() { __golden_log(_fmt(arguments)); }
+    };
+})();
+"#;
+
+/// Module shims sit behind factories so a script pays for one only when it calls `require`.
+fn prelude_source() -> String {
+    use crate::sandbox::shims::{CRYPTO_JS, LODASH, UUID};
+    format!(
+        "var global=globalThis;var self=globalThis;var window=globalThis;\n\
+         {CONSOLE_JS}\n\
+         var require = (function () {{\n\
+           var factories = {{\n\
+             'lodash': function () {{ return ({LODASH}); }},\n\
+             'crypto-js': function () {{ return ({CRYPTO_JS}); }},\n\
+             'uuid': function () {{ return ({UUID}); }}\n\
+           }};\n\
+           var loaded = {{}};\n\
+           return function (name) {{\n\
+             if (!Object.prototype.hasOwnProperty.call(factories, name)) {{\n\
+               throw \"Cannot find module '\" + name + \"'\";\n\
+             }}\n\
+             if (!Object.prototype.hasOwnProperty.call(loaded, name)) loaded[name] = factories[name]();\n\
+             return loaded[name];\n\
+           }};\n\
+         }})();\n\
+         {chai}\n\
+         {prelude}",
+        chai = include_str!("chai.js"),
+        prelude = include_str!("prelude.js"),
+    )
+}
 
 /// Shared, mutable state collected from a single script run.
 #[derive(Default)]
@@ -27,12 +69,89 @@ struct Collector {
     next_request: Option<Option<String>>,
 }
 
-pub struct RquickJsEngine;
+static PRELUDE_BYTECODE: OnceLock<Vec<u8>> = OnceLock::new();
+
+/// Scripts share the runtime but each gets a fresh context, so no global leaks between them.
+pub struct RquickJsEngine {
+    runtime: Result<Runtime, String>,
+}
 
 impl RquickJsEngine {
     pub fn new() -> Self {
-        RquickJsEngine
+        let runtime = Runtime::new().map_err(|e| e.to_string());
+        if let Ok(rt) = &runtime {
+            rt.set_max_stack_size(4 * 1024 * 1024);
+        }
+        RquickJsEngine { runtime }
     }
+}
+
+/// Parsing the assertion library costs ~15 ms per script, so it is compiled once per process.
+fn eval_prelude(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
+    let bytecode = match PRELUDE_BYTECODE.get() {
+        Some(bytecode) => bytecode,
+        None => {
+            let compiled = compile_to_bytecode(ctx, &prelude_source())?;
+            PRELUDE_BYTECODE.get_or_init(|| compiled)
+        }
+    };
+    run_bytecode(ctx, bytecode)
+}
+
+fn compile_to_bytecode(ctx: &Ctx<'_>, source: &str) -> rquickjs::Result<Vec<u8>> {
+    const FILE_NAME: &CStr = c"prelude.js";
+    let raw = ctx.as_raw().as_ptr();
+    let terminated = CString::new(source)?;
+    let flags = (qjs::JS_EVAL_TYPE_GLOBAL | qjs::JS_EVAL_FLAG_COMPILE_ONLY) as i32;
+    // SAFETY: `raw` is the live context behind `ctx` and `terminated` outlives the call.
+    unsafe {
+        let function = qjs::JS_Eval(
+            raw,
+            terminated.as_ptr(),
+            source.len() as _,
+            FILE_NAME.as_ptr(),
+            flags,
+        );
+        if qjs::JS_IsException(function) {
+            return Err(rquickjs::Error::Exception);
+        }
+        let mut length = 0;
+        let buffer = qjs::JS_WriteObject(
+            raw,
+            &mut length,
+            function,
+            qjs::JS_WRITE_OBJ_BYTECODE as i32,
+        );
+        qjs::JS_FreeValue(raw, function);
+        if buffer.is_null() {
+            return Err(rquickjs::Error::Exception);
+        }
+        let bytecode = std::slice::from_raw_parts(buffer, length as usize).to_vec();
+        qjs::js_free(raw, buffer as *mut c_void);
+        Ok(bytecode)
+    }
+}
+
+fn run_bytecode(ctx: &Ctx<'_>, bytecode: &[u8]) -> rquickjs::Result<()> {
+    let raw = ctx.as_raw().as_ptr();
+    // SAFETY: `bytecode` only ever comes from `compile_to_bytecode` in this process.
+    unsafe {
+        let function = qjs::JS_ReadObject(
+            raw,
+            bytecode.as_ptr(),
+            bytecode.len() as _,
+            qjs::JS_READ_OBJ_BYTECODE as i32,
+        );
+        if qjs::JS_IsException(function) {
+            return Err(rquickjs::Error::Exception);
+        }
+        let result = qjs::JS_EvalFunction(raw, function);
+        if qjs::JS_IsException(result) {
+            return Err(rquickjs::Error::Exception);
+        }
+        qjs::JS_FreeValue(raw, result);
+    }
+    Ok(())
 }
 
 impl Default for RquickJsEngine {
@@ -51,17 +170,16 @@ impl JsEngine for RquickJsEngine {
         cfg: &HttpConfig,
     ) -> ScriptOutcome {
         let collector = Rc::new(RefCell::new(Collector::default()));
-        let rt = match Runtime::new() {
+        let rt = match &self.runtime {
             Ok(rt) => rt,
             Err(e) => {
                 return ScriptOutcome {
-                    error: Some(e.to_string()),
+                    error: Some(e.clone()),
                     ..Default::default()
                 }
             }
         };
-        rt.set_max_stack_size(4 * 1024 * 1024); // 4 MB: needed for chai in Task 7; harmless now
-        let ctx = match Context::full(&rt) {
+        let ctx = match Context::full(rt) {
             Ok(c) => c,
             Err(e) => {
                 return ScriptOutcome {
@@ -182,31 +300,6 @@ fn install_console(
     )?;
     ctx.globals().set("__golden_log", native_log)?;
 
-    // JS shim: install console.{log,info,warn,error}.
-    // Each method coerces args to String (matching JS console.log behaviour) and
-    // forwards the joined line to the Rust sink.
-    ctx.eval::<(), _>(
-        r#"
-        var console = (function() {
-            function _fmt(args) {
-                return Array.prototype.map.call(args, function(v) {
-                    if (v === null) return 'null';
-                    if (v === undefined) return 'undefined';
-                    if (typeof v === 'object' || typeof v === 'function') {
-                        try { return JSON.stringify(v); } catch(e) { return '[object]'; }
-                    }
-                    return String(v);
-                }).join(' ');
-            }
-            return {
-                log:   function() { __golden_log(_fmt(arguments)); },
-                info:  function() { __golden_log(_fmt(arguments)); },
-                warn:  function() { __golden_log(_fmt(arguments)); },
-                error: function() { __golden_log(_fmt(arguments)); }
-            };
-        })();
-        "#,
-    )?;
     Ok(())
 }
 
@@ -438,54 +531,8 @@ fn install_pm(
         ctx.globals().set("__pm_send", send_fn)?;
     }
 
-    // ---- require(module) registry ----
-    {
-        let shim_srcs: &[(&str, &str)] = &[
-            ("lodash", crate::sandbox::shims::LODASH),
-            ("crypto-js", crate::sandbox::shims::CRYPTO_JS),
-            ("uuid", crate::sandbox::shims::UUID),
-        ];
-        // Evaluate each shim source into a stable global, then require() returns it.
-        for (name, src) in shim_srcs {
-            let key = format!("__shim_{}", name.replace('-', "_"));
-            let val: Value = ctx.eval(*src)?;
-            ctx.globals().set(key.as_str(), val)?;
-        }
-
-        // Native validator: __require_validate(name) -> throws for unknown modules,
-        // returns the global key string for known ones. The JS wrapper does the
-        // actual global lookup so we avoid the Value<'js> lifetime issue in closures.
-        let validate = Function::new(
-            ctx.clone(),
-            move |ctx: Ctx<'_>, name: String| -> rquickjs::Result<String> {
-                let key: &'static str = match name.as_str() {
-                    "lodash" => "__shim_lodash",
-                    "crypto-js" => "__shim_crypto_js",
-                    "uuid" => "__shim_uuid",
-                    other => {
-                        return Err(ctx.throw(
-                            rquickjs::String::from_str(
-                                ctx.clone(),
-                                &format!("Cannot find module '{other}'"),
-                            )?
-                            .into(),
-                        ));
-                    }
-                };
-                Ok(key.to_string())
-            },
-        )?;
-        ctx.globals().set("__require_validate", validate)?;
-
-        // JS wrapper: require(name) -> globalThis[__require_validate(name)]
-        ctx.eval::<(), _>(
-            "var require = function(name) { return globalThis[__require_validate(name)]; };",
-        )?;
-    }
-
     // Evaluate the prelude (defines pm.test, pm.expect, pm.request, pm.response, scopes, sendRequest).
-    ctx.eval::<(), _>(JS_PRELUDE)?;
-    Ok(())
+    eval_prelude(ctx)
 }
 
 #[cfg(test)]
@@ -513,6 +560,57 @@ mod tests {
             resp,
             &HttpConfig::default(),
         )
+    }
+
+    #[test]
+    fn scripts_on_one_engine_do_not_share_globals() {
+        let eng = RquickJsEngine::new();
+        let first = eng.run_script(
+            "globalThis.leaked = 1; var topLevel = 2; Array.prototype.leakedMethod = function () {};",
+            &HashMap::new(),
+            &req(),
+            None,
+            &HttpConfig::default(),
+        );
+        assert!(first.error.is_none(), "unexpected error: {:?}", first.error);
+        let second = eng.run_script(
+            "pm.test('clean scope', function () {\n\
+               pm.expect(typeof leaked).to.eql('undefined');\n\
+               pm.expect(typeof topLevel).to.eql('undefined');\n\
+               pm.expect(typeof [].leakedMethod).to.eql('undefined');\n\
+             });",
+            &HashMap::new(),
+            &req(),
+            None,
+            &HttpConfig::default(),
+        );
+        assert!(
+            second.error.is_none(),
+            "unexpected error: {:?}",
+            second.error
+        );
+        assert_eq!(second.assertions.len(), 1);
+        assert!(
+            second.assertions[0].passed,
+            "state leaked: {:?}",
+            second.assertions[0].error
+        );
+    }
+
+    #[test]
+    fn one_engine_runs_many_scripts_with_the_assertion_library() {
+        let eng = RquickJsEngine::new();
+        for round in 0..25 {
+            let out = eng.run_script(
+                "pm.test('deep equal', function () { pm.expect({a: [1, 2]}).to.eql({a: [1, 2]}); });",
+                &HashMap::new(),
+                &req(),
+                None,
+                &HttpConfig::default(),
+            );
+            assert!(out.error.is_none(), "round {round}: {:?}", out.error);
+            assert!(out.assertions[0].passed, "round {round}");
+        }
     }
 
     #[test]
