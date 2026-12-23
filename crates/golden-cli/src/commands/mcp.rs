@@ -17,6 +17,8 @@ const RESULT_CAP: usize = 60_000;
 const DEFAULT_BODY_CAP: usize = 20_000;
 const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 30_000;
 const DEFAULT_MAX_SECONDS: u64 = 600;
+const FAILURE_BODY_CAP: usize = 2_000;
+const MAX_LOAD_USERS: u64 = 64;
 
 struct Server {
     read_only: bool,
@@ -25,12 +27,25 @@ struct Server {
 
 struct ToolOutput {
     text: String,
+    /// What golden wrote to stderr: warnings and hints that are not part of the report.
+    notes: String,
     is_error: bool,
+}
+
+impl ToolOutput {
+    fn with_notes(self) -> String {
+        match (self.text.is_empty(), self.notes.is_empty()) {
+            (_, true) => self.text,
+            (true, false) => self.notes,
+            (false, false) => format!("{}\n{}", self.text, self.notes),
+        }
+    }
 }
 
 fn fail(text: impl Into<String>) -> ToolOutput {
     ToolOutput {
         text: text.into(),
+        notes: String::new(),
         is_error: true,
     }
 }
@@ -39,6 +54,10 @@ fn string_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key)
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
+}
+
+fn flag(args: &Value, key: &str) -> bool {
+    args.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
 fn list_arg(args: &Value, key: &str) -> Vec<String> {
@@ -121,6 +140,7 @@ fn compact_run(report: &Value) -> Value {
                     .collect();
                 let mut row = json!({
                     "collection": collection["name"],
+                    "id": r["id"],
                     "name": r["name"],
                     "method": r["method"],
                     "status": r["status"],
@@ -141,11 +161,42 @@ fn compact_run(report: &Value) -> Value {
                 if r["logs"].as_array().is_some_and(|l| !l.is_empty()) {
                     row["logs"] = r["logs"].clone();
                 }
+                if !r["snapshot"].is_null() {
+                    row["snapshot"] = r["snapshot"].clone();
+                }
+                if r["passed"] == false {
+                    explain_failure(&mut row, r, &collection["file"]);
+                }
                 requests.push(row);
             }
         }
     }
     json!({ "totals": report["totals"], "requests": requests })
+}
+
+/// Where the request is defined, why golden thinks it failed, and what the server answered.
+fn explain_failure(row: &mut Value, request: &Value, file: &Value) {
+    if let (Some(file), Some(line)) = (file.as_str(), request["line"].as_u64()) {
+        row["at"] = json!(format!("{file}:{line}"));
+    }
+    let failure = &request["failure"];
+    if let Some(hint) = failure["hint"].as_str() {
+        row["hint"] = json!(hint);
+    }
+    if let Some(body) = failure["response"]["body"].as_str() {
+        row["response"] = json!({
+            "status": failure["response"]["status"],
+            "body": truncate(body, FAILURE_BODY_CAP),
+        });
+    }
+}
+
+fn note_lines(notes: &str) -> Vec<&str> {
+    notes
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect()
 }
 
 /// Body as text cut at `body_cap`, credential headers masked.
@@ -177,12 +228,18 @@ fn reshape(out: ToolOutput, shape: impl Fn(&Value) -> Value) -> ToolOutput {
     if out.is_error {
         return out;
     }
-    match serde_json::from_str::<Value>(&out.text) {
-        Ok(report) => ToolOutput {
-            text: serde_json::to_string_pretty(&shape(&report)).unwrap_or(out.text),
-            is_error: false,
-        },
-        Err(_) => out,
+    let Ok(report) = serde_json::from_str::<Value>(&out.text) else {
+        return out;
+    };
+    let mut shaped = shape(&report);
+    let notes = note_lines(&out.notes);
+    if !notes.is_empty() && shaped.is_object() {
+        shaped["notes"] = json!(notes);
+    }
+    ToolOutput {
+        text: serde_json::to_string_pretty(&shaped).unwrap_or(out.text),
+        notes: String::new(),
+        is_error: false,
     }
 }
 
@@ -202,19 +259,25 @@ impl Server {
                 "List the Postman collections in the project with their folders and requests.",
                 json!({
                     "paths": { "type": "array", "items": { "type": "string" }, "description": "Collection files or directories. Default: every discovered collection." },
-                    "filter": { "type": "string", "description": "Glob on request and folder names." },
+                    "filter": { "type": "string", "description": "Glob on request and folder names. With a `/` it matches the folder path too, for example `Users/*`." },
+                    "json": { "type": "boolean", "description": "Return JSON with each request's id, folder path, method, URL and line in the file, instead of the text tree." },
                     "cwd": cwd,
                 }),
                 &[],
             ),
             tool(
                 "run_collections",
-                &format!("Run collections with their pre-request and test scripts. Returns totals and one row per request, with detail only for failures and script logs.{writes}"),
+                &format!("Run collections with their pre-request and test scripts. Returns totals and one row per request. A failed row also has the failed tests, `at` (file:line of the request), a hint when golden has one, and the response status and body. `notes` holds golden's warnings.{writes}"),
                 json!({
                     "paths": { "type": "array", "items": { "type": "string" }, "description": "Collection files or directories. Default: every discovered collection." },
                     "env": env,
-                    "filter": { "type": "string", "description": "Glob on request and folder names." },
+                    "filter": { "type": "string", "description": "Glob on request and folder names. With a `/` it matches the folder path too, for example `Users/*`." },
                     "methods": { "type": "array", "items": { "type": "string" }, "description": "Only requests with these HTTP methods, for example [\"GET\"]." },
+                    "failed_only": { "type": "boolean", "description": "Run only the requests that failed the last time these collections ran. Use it after a fix." },
+                    "changed_since": { "type": "string", "description": "Run only the requests whose definition changed since this git ref (for example HEAD or origin/main), plus the requests they need variables from." },
+                    "snapshots": { "type": "string", "enum": ["check", "update"], "description": "check: compare each response with the saved snapshot and save the ones that have none. update: accept the responses as the new snapshots." },
+                    "snapshot_ignore": { "type": "array", "items": { "type": "string" }, "description": "Response fields a snapshot ignores, for example [\"updatedAt\", \"items.*.price\"]." },
+                    "parallel": { "type": "integer", "minimum": 1, "description": "Run this many collection files at the same time. Default 1." },
                     "iterations": { "type": "integer", "minimum": 1 },
                     "bail": { "type": "boolean", "description": "Stop on the first failure." },
                     "verbose": { "type": "boolean", "description": "Return the full report (every assertion) instead of the compact one." },
@@ -248,6 +311,31 @@ impl Server {
                     "cwd": cwd,
                 }),
                 &["collection", "request"],
+            ),
+            tool(
+                "check_setup",
+                "Check the project before a run: which collection files are valid, which variables have no value, and what to do about each problem. Sends nothing.",
+                json!({ "cwd": cwd }),
+                &[],
+            ),
+            tool(
+                "load_test",
+                &format!("Run collections with several users at the same time for a set time. Returns throughput and latency percentiles (ms) for each request and for all of them. Only hosts on this machine or a private network get load; for any other host the user must run `golden load --target <host>` in a terminal.{writes}"),
+                json!({
+                    "paths": { "type": "array", "items": { "type": "string" }, "description": "Collection files or directories. Default: every discovered collection." },
+                    "users": { "type": "integer", "minimum": 1, "maximum": MAX_LOAD_USERS, "description": "Users running the collection at the same time. Default 1." },
+                    "duration": { "type": "string", "description": "How long to run: 10s, 2m, 500ms. Default 10s. Keep it under max_seconds." },
+                    "ramp_up": { "type": "string", "description": "Start the users one after another over this time." },
+                    "max_p95_ms": { "type": "number", "description": "Report a failed limit when the 95th percentile latency is above this." },
+                    "max_error_rate": { "type": "number", "description": "Report a failed limit when more than this percent of the requests fail." },
+                    "env": env,
+                    "filter": { "type": "string", "description": "Glob on request and folder names." },
+                    "methods": { "type": "array", "items": { "type": "string" }, "description": "Only requests with these HTTP methods." },
+                    "max_seconds": { "type": "integer", "minimum": 1, "description": "Stop the whole call after this many seconds. Default 600." },
+                    "timeout_ms": timeout,
+                    "cwd": cwd,
+                }),
+                &[],
             ),
         ])
     }
@@ -316,20 +404,19 @@ impl Server {
                 "golden did not finish in {max_seconds}s and was stopped. Narrow the run with paths, filter or methods, or raise max_seconds."
             ));
         }
-        let mut text = stdout;
-        if !stderr.is_empty() {
-            if !text.is_empty() {
-                text.push('\n');
-            }
-            text.push_str(&stderr);
-        }
-        if text.is_empty() {
-            text = format!("golden exited with code {code} and no output");
+        let is_error = code != 0 && code != 1;
+        if stdout.is_empty() && stderr.is_empty() {
+            return ToolOutput {
+                text: format!("golden exited with code {code} and no output"),
+                notes: String::new(),
+                is_error,
+            };
         }
         // Exit 1 is "an assertion failed": a valid report, not a tool error.
         ToolOutput {
-            text,
-            is_error: code != 0 && code != 1,
+            text: stdout,
+            notes: stderr,
+            is_error,
         }
     }
 
@@ -367,6 +454,74 @@ impl Server {
         self.golden(args, cli)
     }
 
+    /// The `--method` flags of a run; a read-only server sends safe methods only.
+    fn allowed_methods(&self, args: &Value) -> Result<Vec<String>, ToolOutput> {
+        let mut methods: Vec<String> = list_arg(args, "methods")
+            .iter()
+            .map(|m| m.to_uppercase())
+            .collect();
+        if self.read_only {
+            if methods.is_empty() {
+                methods = SAFE_METHODS.iter().map(|m| m.to_string()).collect();
+            } else if let Some(bad) = methods.iter().find(|m| !SAFE_METHODS.contains(&m.as_str())) {
+                return Err(fail(format!(
+                    "read-only server: {bad} requests are not allowed"
+                )));
+            }
+        }
+        Ok(methods
+            .into_iter()
+            .flat_map(|method| ["--method".to_string(), method])
+            .collect())
+    }
+
+    fn load_test(&self, args: &Value) -> ToolOutput {
+        let mut cli = vec!["load".to_string()];
+        cli.extend(list_arg(args, "paths"));
+        cli.extend(["--reporter".into(), "json".into()]);
+        let users = args.get("users").and_then(Value::as_u64).unwrap_or(1);
+        if users > MAX_LOAD_USERS {
+            return fail(format!(
+                "load_test runs at most {MAX_LOAD_USERS} users. For more, the user runs `golden load --users {users}` in a terminal."
+            ));
+        }
+        cli.extend(["--users".into(), users.max(1).to_string()]);
+        for (key, flag) in [
+            ("duration", "--duration"),
+            ("ramp_up", "--ramp-up"),
+            ("env", "--env"),
+            ("filter", "--filter"),
+        ] {
+            if let Some(value) = string_arg(args, key) {
+                cli.extend([flag.to_string(), value.to_string()]);
+            }
+        }
+        for (key, flag) in [
+            ("max_p95_ms", "--max-p95"),
+            ("max_error_rate", "--max-error-rate"),
+        ] {
+            if let Some(value) = args.get(key).and_then(Value::as_f64) {
+                cli.extend([flag.to_string(), value.to_string()]);
+            }
+        }
+        match self.allowed_methods(args) {
+            Ok(methods) => cli.extend(methods),
+            Err(refused) => return refused,
+        }
+        let timeout = args
+            .get("timeout_ms")
+            .and_then(Value::as_u64)
+            .unwrap_or(DEFAULT_REQUEST_TIMEOUT_MS);
+        cli.extend(["--timeout".into(), timeout.to_string()]);
+        let mut out = self.golden(args, cli);
+        if out.is_error && out.notes.contains("--target") {
+            out.notes.push_str(
+                "\nload_test cannot name a target. The user runs that command in a terminal.",
+            );
+        }
+        reshape(out, Value::clone)
+    }
+
     fn call(&self, name: &str, args: &Value) -> ToolOutput {
         match name {
             "list_collections" => {
@@ -375,8 +530,13 @@ impl Server {
                 if let Some(filter) = string_arg(args, "filter") {
                     cli.extend(["--filter".into(), filter.into()]);
                 }
+                if flag(args, "json") {
+                    cli.push("--json".into());
+                }
                 self.golden(args, cli)
             }
+            "check_setup" => self.golden(args, vec!["doctor".into(), "--json".into()]),
+            "load_test" => self.load_test(args),
             "run_collections" => {
                 let mut cli = vec!["run".to_string()];
                 cli.extend(list_arg(args, "paths"));
@@ -387,26 +547,36 @@ impl Server {
                 if let Some(filter) = string_arg(args, "filter") {
                     cli.extend(["--filter".into(), filter.into()]);
                 }
-                let mut methods: Vec<String> = list_arg(args, "methods")
-                    .iter()
-                    .map(|m| m.to_uppercase())
-                    .collect();
-                if self.read_only {
-                    if methods.is_empty() {
-                        methods = SAFE_METHODS.iter().map(|m| m.to_string()).collect();
-                    } else if let Some(bad) =
-                        methods.iter().find(|m| !SAFE_METHODS.contains(&m.as_str()))
-                    {
-                        return fail(format!("read-only server: {bad} requests are not allowed"));
+                match self.allowed_methods(args) {
+                    Ok(methods) => cli.extend(methods),
+                    Err(refused) => return refused,
+                }
+                if flag(args, "failed_only") {
+                    cli.push("--failed".into());
+                }
+                if let Some(reference) = string_arg(args, "changed_since") {
+                    cli.push(format!("--changed={reference}"));
+                }
+                match string_arg(args, "snapshots") {
+                    None => {}
+                    Some("check") => cli.push("--snapshot".into()),
+                    Some("update") => cli.push("--update-snapshots".into()),
+                    Some(other) => {
+                        return fail(format!(
+                            "snapshots is \"check\" or \"update\", not \"{other}\""
+                        ))
                     }
                 }
-                for method in methods {
-                    cli.extend(["--method".into(), method]);
+                for field in list_arg(args, "snapshot_ignore") {
+                    cli.extend(["--snapshot-ignore".into(), field]);
+                }
+                if let Some(n) = args.get("parallel").and_then(Value::as_u64) {
+                    cli.extend(["--parallel".into(), n.max(1).to_string()]);
                 }
                 if let Some(n) = args.get("iterations").and_then(Value::as_u64) {
                     cli.extend(["--iterations".into(), n.to_string()]);
                 }
-                if args.get("bail").and_then(Value::as_bool).unwrap_or(false) {
+                if flag(args, "bail") {
                     cli.push("--bail".into());
                 }
                 let timeout = args
@@ -415,11 +585,7 @@ impl Server {
                     .unwrap_or(DEFAULT_REQUEST_TIMEOUT_MS);
                 cli.extend(["--timeout".into(), timeout.to_string()]);
                 let out = self.golden(args, cli);
-                if args
-                    .get("verbose")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
-                {
+                if flag(args, "verbose") {
                     out
                 } else {
                     reshape(out, compact_run)
@@ -487,7 +653,7 @@ impl Server {
                     .unwrap_or(PROTOCOL_VERSION),
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "golden", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Runs the Postman v2.1 collections in this project. Start with list_collections. run_collections returns totals plus every assertion; a request with status >= 400 fails only when it has no tests.",
+                "instructions": "Runs the Postman v2.1 collections in this project. Start with list_collections; check_setup says what is missing when a run cannot start. run_collections returns totals and one row per request: a failed row carries the failed tests, where the request is defined (file:line) and what the server answered. After a fix, run_collections with failed_only reruns only what failed. A request with status >= 400 fails only when it has no tests.",
             }),
             "ping" => json!({}),
             "tools/list" => json!({ "tools": self.tools() }),
@@ -498,9 +664,10 @@ impl Server {
                     .cloned()
                     .unwrap_or_else(|| json!({}));
                 let out = self.call(name, &args);
+                let is_error = out.is_error;
                 json!({
-                    "content": [{ "type": "text", "text": truncate(&out.text, RESULT_CAP) }],
-                    "isError": out.is_error,
+                    "content": [{ "type": "text", "text": truncate(&out.with_notes(), RESULT_CAP) }],
+                    "isError": is_error,
                 })
             }
             _ => {
@@ -586,7 +753,7 @@ mod tests {
     }
 
     #[test]
-    fn lists_the_four_tools_with_schemas() {
+    fn lists_every_tool_with_a_schema() {
         let reply = server(false)
             .handle(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
             .unwrap();
@@ -598,7 +765,9 @@ mod tests {
                 "list_collections",
                 "run_collections",
                 "send_request",
-                "request_curl"
+                "request_curl",
+                "check_setup",
+                "load_test"
             ]
         );
         assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
