@@ -183,9 +183,11 @@ jobs:
 
       # Skips when SONAR_TOKEN is unset (e.g. forks, or before the secret is added)
       # so coverage still runs and CI stays green.
+      # continue-on-error: the scan is a report, never the gate.
       - name: SonarQube Cloud scan
         if: ${{ env.SONAR_TOKEN != '' }}
-        uses: SonarSource/sonarqube-scan-action@v4
+        continue-on-error: true
+        uses: SonarSource/sonarqube-scan-action@713881670b6b3676cda39549040e2d88c70d582e # v8.2.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
