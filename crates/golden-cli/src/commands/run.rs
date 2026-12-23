@@ -136,6 +136,8 @@ pub(crate) fn execute_once(args: &RunArgs, collections_override: &[String]) -> i
         insecure: args.insecure,
         timeout_ms: args.timeout,
         no_cookies: args.no_cookies,
+        retries: args.retry,
+        connect_timeout_ms: args.connect_timeout,
         ..HttpConfig::default()
     };
 
@@ -212,6 +214,7 @@ pub(crate) fn execute_once(args: &RunArgs, collections_override: &[String]) -> i
                 .collect();
             state::record_last_run(&context.workspace, &files_run, &result);
             report_snapshots(&result);
+            report_retries(&context.cfg);
             let snapshot_errors = context
                 .snapshot_errors
                 .lock()
@@ -749,6 +752,16 @@ fn open_snapshots(
                 .map(|store| (file.clone(), std::sync::Arc::new(store)))
         })
         .collect()
+}
+
+fn report_retries(cfg: &HttpConfig) {
+    let repeated = cfg.retried.load(std::sync::atomic::Ordering::Relaxed);
+    if repeated > 0 {
+        eprintln!(
+            "golden: {repeated} {} after a request got no answer.",
+            if repeated == 1 { "retry" } else { "retries" }
+        );
+    }
 }
 
 fn report_snapshots(result: &RunResult) {

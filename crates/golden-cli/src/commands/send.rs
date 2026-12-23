@@ -200,6 +200,8 @@ pub fn execute(args: &SendArgs, collections_override: &[String]) -> i32 {
     let cfg = HttpConfig {
         insecure: args.insecure,
         timeout_ms: args.timeout,
+        retries: args.retry,
+        connect_timeout_ms: args.connect_timeout,
         ..Default::default()
     };
 

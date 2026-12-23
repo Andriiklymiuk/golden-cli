@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -22,15 +23,31 @@ pub struct HttpConfig {
     pub no_cookies: bool,
     pub session: Option<Session>,
     pub snapshots: Option<Arc<crate::snapshot::SnapshotStore>>,
+    pub retries: u32,
+    /// Shared by every clone of this config, so a whole run counts its repeated sends in one place.
+    pub retried: Arc<AtomicU32>,
+    /// `None` is the default of 10 s; `Some(0)` waits as long as the system does.
+    pub connect_timeout_ms: Option<u64>,
 }
+
+const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const RETRY_PAUSE: Duration = Duration::from_millis(200);
 
 impl HttpConfig {
     pub fn in_session(&self) -> HttpConfig {
         let mut bound = self.clone();
         if bound.session.is_none() {
-            bound.session = Some(Session::new(!self.no_cookies));
+            bound.session = Some(Session::new(!self.no_cookies, self.connect_timeout()));
         }
         bound
+    }
+
+    fn connect_timeout(&self) -> Option<Duration> {
+        match self.connect_timeout_ms {
+            None => Some(DEFAULT_CONNECT_TIMEOUT),
+            Some(0) => None,
+            Some(ms) => Some(Duration::from_millis(ms)),
+        }
     }
 
     pub fn cookies_for(&self, url: &str) -> Vec<(String, String)> {
@@ -71,14 +88,16 @@ struct SessionState {
     verified: OnceLock<Client>,
     unverified: OnceLock<Client>,
     cookies: Option<Arc<Jar>>,
+    connect_timeout: Option<Duration>,
 }
 
 impl Session {
-    fn new(keep_cookies: bool) -> Self {
+    fn new(keep_cookies: bool, connect_timeout: Option<Duration>) -> Self {
         Session(Arc::new(SessionState {
             verified: OnceLock::new(),
             unverified: OnceLock::new(),
             cookies: keep_cookies.then(|| Arc::new(Jar::default())),
+            connect_timeout,
         }))
     }
 
@@ -91,7 +110,7 @@ impl Session {
         if let Some(client) = slot.get() {
             return Ok(client.clone());
         }
-        let built = build_client(insecure, self.0.cookies.clone())?;
+        let built = build_client(insecure, self.0.cookies.clone(), self.0.connect_timeout)?;
         Ok(slot.get_or_init(|| built).clone())
     }
 }
@@ -104,11 +123,18 @@ impl std::fmt::Debug for Session {
     }
 }
 
-fn build_client(insecure: bool, cookies: Option<Arc<Jar>>) -> Result<Client, String> {
+fn build_client(
+    insecure: bool,
+    cookies: Option<Arc<Jar>>,
+    connect_timeout: Option<Duration>,
+) -> Result<Client, String> {
     let mut builder = Client::builder()
         .user_agent(DEFAULT_USER_AGENT)
         .redirect(reqwest::redirect::Policy::limited(5))
         .danger_accept_invalid_certs(insecure);
+    if let Some(limit) = connect_timeout {
+        builder = builder.connect_timeout(limit);
+    }
     if let Some(jar) = cookies {
         builder = builder.cookie_provider(jar);
     }
@@ -118,7 +144,7 @@ fn build_client(insecure: bool, cookies: Option<Arc<Jar>>) -> Result<Client, Str
 fn client_for(cfg: &HttpConfig, insecure: bool) -> Result<Client, String> {
     match &cfg.session {
         Some(session) => session.client(insecure),
-        None => build_client(insecure, None),
+        None => build_client(insecure, None, cfg.connect_timeout()),
     }
 }
 
@@ -137,6 +163,47 @@ pub fn send(
     vars: &HashMap<String, String>,
     cfg: &HttpConfig,
 ) -> Result<HttpResponse, String> {
+    let mut repeats = 0;
+    loop {
+        match send_once(req, vars, cfg) {
+            Ok(response) => return Ok(response),
+            Err(failed) if failed.no_answer && repeats < cfg.retries => {
+                repeats += 1;
+                cfg.retried.fetch_add(1, Ordering::Relaxed);
+                std::thread::sleep(RETRY_PAUSE * repeats);
+            }
+            Err(failed) => return Err(failed.message),
+        }
+    }
+}
+
+struct SendFailure {
+    message: String,
+    /// The server gave no answer, so sending again cannot repeat a side effect it reported.
+    no_answer: bool,
+}
+
+impl From<String> for SendFailure {
+    fn from(message: String) -> Self {
+        SendFailure {
+            message,
+            no_answer: false,
+        }
+    }
+}
+
+fn no_answer(error: reqwest::Error) -> SendFailure {
+    SendFailure {
+        message: map_err(error),
+        no_answer: true,
+    }
+}
+
+fn send_once(
+    req: &Request,
+    vars: &HashMap<String, String>,
+    cfg: &HttpConfig,
+) -> Result<HttpResponse, SendFailure> {
     let url = substitute(&req.url.effective(), vars);
     check_url(&url)?;
     let insecure = cfg.insecure || is_localhost(&url);
@@ -173,14 +240,14 @@ pub fn send(
     }
 
     let start = Instant::now();
-    let resp = rb.send().map_err(map_err)?;
+    let resp = rb.send().map_err(no_answer)?;
     let status = resp.status().as_u16();
     let headers = resp
         .headers()
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string()))
         .collect();
-    let body = resp.bytes().map_err(map_err)?.to_vec();
+    let body = resp.bytes().map_err(no_answer)?.to_vec();
     Ok(HttpResponse {
         status,
         headers,
@@ -378,6 +445,9 @@ fn is_localhost(url: &str) -> bool {
 }
 
 fn map_err(e: reqwest::Error) -> String {
+    if e.is_connect() && e.is_timeout() {
+        return "Connection timed out: the host did not accept the connection".to_string();
+    }
     // Build a full error string including all sources in the chain.
     let mut full = e.to_string();
     let mut src: Option<&dyn std::error::Error> = e.source();

@@ -118,6 +118,12 @@ fn hint(context: &FailureContext<'_>) -> Option<String> {
                 origin(context.url)
             ));
         }
+        if lower.contains("connection timed out") {
+            return Some(format!(
+                "Nothing accepted the connection at {}. Check the host and port; `--connect-timeout <ms>` sets how long golden waits (10 s by default).",
+                origin(context.url)
+            ));
+        }
         if lower.contains("timed out") || lower.contains("timeout") {
             return Some(
                 "The server did not answer in time. Check that it is up; raise the limit with `--timeout <ms>` if it is just slow.".to_string(),
@@ -269,6 +275,18 @@ mod tests {
         assert!(refused.contains("http://127.0.0.1:9."), "{refused}");
         let slow = hint_for("http://h/a", &[], None, Some("operation timed out")).unwrap();
         assert!(slow.contains("--timeout"), "{slow}");
+        let no_connection = hint_for(
+            "http://10.9.9.9:81/a",
+            &[],
+            None,
+            Some("Connection timed out: the host did not accept the connection"),
+        )
+        .unwrap();
+        assert!(
+            no_connection.contains("http://10.9.9.9:81")
+                && no_connection.contains("--connect-timeout"),
+            "{no_connection}"
+        );
         let tls = hint_for("https://h/a", &[], None, Some("invalid peer certificate")).unwrap();
         assert!(tls.contains("--insecure"), "{tls}");
     }

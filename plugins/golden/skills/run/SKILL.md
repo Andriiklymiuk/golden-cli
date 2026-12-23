@@ -27,6 +27,8 @@ Run collections headlessly, local or CI. What to run + how = read from repo (`co
 | Many collection files, faster | `golden run collections/ --parallel 4`; report stays in file order |
 | Compare responses with saved ones | `golden run --snapshot`; accept a change with `--update-snapshots`; skip a field with `--snapshot-ignore <field>` |
 | Run again on every save | `golden run --watch` (a person at a terminal; never in CI or from an agent: it does not exit) |
+| A flaky network | `golden run collections/ --retry 2`; only a request that got no answer is sent again |
+| A host that may be down | `--connect-timeout <ms>` (default 10000): fail fast when nothing accepts the connection |
 | No cookies between requests | `golden run collections/ --no-cookies` (a run keeps them by default) |
 | What is there, without a run | `golden list --json` (ids, methods, URLs, file lines) · `golden doctor --json` (invalid files, variables with no value) |
 

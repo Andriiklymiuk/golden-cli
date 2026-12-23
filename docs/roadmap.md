@@ -48,14 +48,18 @@ Each line: who feels it, how often, the proof, the effort, what could go wrong.
 
 Big ones: 3, 4, 6, 7, 10.
 
+## Shipped after the 10
+
+- `--retry <N>` for a request that got no answer, and a 10 s default connect timeout (`--connect-timeout`).
+- The MCP server: failure detail, `failed_only`, `changed_since`, snapshots, `check_setup`, `load_test`.
+- The editor's runner: **Run changed**.
+
 ## Later
 
 - More auth types: AWS signature v4, digest, OAuth 1, Hawk, JWT bearer, NTLM.
 - Vendored script libraries: `moment`, `cheerio`, `xml2Json`.
 - Contract check: validate responses against an OpenAPI spec while running.
 - Coverage: which operations of an OpenAPI spec no request touches.
-- `--retry <N>` for transient network errors.
-- A default connect timeout, so a dead host fails in seconds.
 - Inline pull request annotations and a job summary reporter.
 - An HTML report.
 - Parallel iterations and data rows inside one collection.

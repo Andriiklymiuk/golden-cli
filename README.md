@@ -83,6 +83,7 @@ golden run --failed                                   # only what failed the las
 golden run --changed=origin/main                      # only the requests this branch changed
 golden run --snapshot                                 # compare every response with the saved one
 golden run --watch                                    # run again on every save
+golden run collections/ --retry 2                     # a request that got no answer is sent again
 golden load --users 20 --duration 30s                 # 20 users for 30 s: req/s, p50, p95, p99
 golden run collections/ -X GET                        # only GETs, a safe read-only sweep (no writes)
 golden run collections/ --data users.csv              # data-driven: one iteration per row
@@ -236,6 +237,7 @@ Each user runs the collection top to bottom, again and again, with its own cooki
 - **Test scripts** run a `pm.*` / chai sandbox (assertions, `pm.environment.set` chaining, `pm.sendRequest`, `pm.variables.replaceIn`, `pm.iterationData`, `setNextRequest`, crypto, `atob`/`btoa`); a conformance suite diffs golden against newman. Response helpers: `pm.response.to.have.status(n)`, `.to.be.ok` / `.success` / `.notFound` and the other status classes, `.to.have.header(name[, value])`, `.to.have.body(text|regex)`, `.to.have.jsonBody()` and `.to.have.jsonSchema(schema)` (draft-07 subset, local `$ref`). `console.log` lines show under the request in the pretty report and as `logs` in the JSON one. Collections written for other runners mostly run as they are: `:name` path variables, `pm.test.skip`, the legacy `tests[...]` and `responseBody` globals, `setTimeout`, `pm.cookies`, `pm.info`, `pm.execution`, request changes made in a pre-request script, and tests in a pre-request script (they count). A gate with 52 offline requests keeps golden and the reference runner in agreement.
 - **Auth** blocks work at collection, folder and request level and inherit down the tree: `bearer`, `basic`, `apikey` (header or query), `oauth2` with a stored `accessToken`, `noauth` to switch it off. A header the request sets itself wins. For a token you have to fetch (OAuth2 client credentials), fetch it once in a collection pre-request script with `pm.sendRequest` and point a `bearer` block at the variable; `golden import` writes that for a Thunder Client collection.
 - **Bodies**: `raw`, `graphql`, `formdata` (files too) and `urlencoded`. A raw JSON body gets its `Content-Type` when the request sets none.
+- **A dead host fails fast**: golden gives up on a connection after 10 s (`--connect-timeout <ms>`), and `--retry <N>` sends a request again when the server gave no answer. A request the server answered is never repeated.
 - **Cookies** are kept for the length of a run, so a login cookie reaches the requests after it; `--no-cookies` switches that off. Connections are reused the same way.
 - **Run again faster**: `--failed` (what failed last time; golden remembers it per collection file, outside the repo, `GOLDEN_STATE_DIR` moves it), `--changed[=<ref>]` (what differs from a git ref, plus the requests it needs variables from), `--watch` (on every save of a collection, data file or `.env`).
 

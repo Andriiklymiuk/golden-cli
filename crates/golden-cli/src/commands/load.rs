@@ -298,6 +298,8 @@ fn run(args: &LoadArgs, plan: Plan) -> i32 {
         insecure: args.insecure,
         timeout_ms: Some(args.timeout.unwrap_or(DEFAULT_TIMEOUT_MS)),
         no_cookies: args.no_cookies,
+        retries: args.retry,
+        connect_timeout_ms: args.connect_timeout,
         ..HttpConfig::default()
     };
     let stop = Arc::new(AtomicBool::new(false));

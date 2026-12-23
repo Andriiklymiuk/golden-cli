@@ -214,6 +214,16 @@ pub struct LoadArgs {
     #[arg(short = 't', long, value_name = "MS")]
     pub timeout: Option<u64>,
 
+    /// Send a request again, up to N times, when the server gave no answer
+    /// (refused, reset, timed out). A request the server answered is never repeated.
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    pub retry: u32,
+
+    /// Give up on a host that does not accept the connection within this many
+    /// milliseconds. Default: 10000. 0 waits as long as the system does.
+    #[arg(long, value_name = "MS")]
+    pub connect_timeout: Option<u64>,
+
     /// Do not carry cookies from one request to the next.
     #[arg(long)]
     pub no_cookies: bool,
@@ -261,6 +271,16 @@ pub struct RunArgs {
     /// Per-request timeout in milliseconds.
     #[arg(short = 't', long, value_name = "MS")]
     pub timeout: Option<u64>,
+
+    /// Send a request again, up to N times, when the server gave no answer
+    /// (refused, reset, timed out). A request the server answered is never repeated.
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    pub retry: u32,
+
+    /// Give up on a host that does not accept the connection within this many
+    /// milliseconds. Default: 10000. 0 waits as long as the system does.
+    #[arg(long, value_name = "MS")]
+    pub connect_timeout: Option<u64>,
 
     /// Do not carry cookies from one request to the next (by default a run
     /// keeps them, so a login cookie reaches the requests after it).
@@ -361,6 +381,16 @@ pub struct SendArgs {
     /// Per-request timeout in milliseconds.
     #[arg(short = 't', long, value_name = "MS")]
     pub timeout: Option<u64>,
+
+    /// Send a request again, up to N times, when the server gave no answer
+    /// (refused, reset, timed out). A request the server answered is never repeated.
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    pub retry: u32,
+
+    /// Give up on a host that does not accept the connection within this many
+    /// milliseconds. Default: 10000. 0 waits as long as the system does.
+    #[arg(long, value_name = "MS")]
+    pub connect_timeout: Option<u64>,
 
     /// Write the response body to a file instead of stdout.
     #[arg(short = 'o', long, value_name = "FILE")]
