@@ -30,6 +30,7 @@ pub fn run() -> ExitCode {
         // Bare `golden` (or `gr`) with no subcommand -> interactive TUI.
         None => tui::launch(&cli.collections),
         Some(Command::Run(args)) => commands::run::execute(args, &cli.collections),
+        Some(Command::Load(args)) => commands::load::execute(args, &cli.collections),
         Some(Command::List(args)) => commands::list::execute(args, &cli.collections),
         Some(Command::Send(args)) => commands::send::execute(args, &cli.collections),
         Some(Command::Curl(args)) => commands::curl::execute(args),

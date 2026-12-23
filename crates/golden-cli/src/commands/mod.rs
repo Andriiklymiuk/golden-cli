@@ -7,6 +7,7 @@ pub mod history;
 pub mod import;
 pub mod init;
 pub mod list;
+pub mod load;
 pub mod mcp;
 pub mod openapi;
 pub mod run;

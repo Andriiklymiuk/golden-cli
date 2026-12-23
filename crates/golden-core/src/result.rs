@@ -50,6 +50,8 @@ pub struct RequestResult {
     pub line: Option<u32>,
     pub failure: Option<FailureDetail>,
     pub snapshot: Option<crate::snapshot::SnapshotOutcome>,
+    /// The send, to the microsecond; `time_ms` rounds a fast local server down to 0.
+    pub elapsed: std::time::Duration,
 }
 
 /// By hand: `passed` is computed, and the fields reports already had keep their order.

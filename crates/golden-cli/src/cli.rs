@@ -27,6 +27,7 @@ Examples:
   golden run --changed=origin/main        only the requests this branch changed
   golden list --json                      every request with its id, file and line
   golden send \"My API\" \"Login\"            one request, with its response
+  golden load --users 20 --duration 30s   how the API behaves under load
   golden doctor                           what is missing before a run";
 
 /// golden: run Postman v2.1 collections from the terminal and CI.
@@ -57,6 +58,9 @@ pub enum Command {
     /// Run one or many collections (or a directory of them).
     #[command(after_help = EXIT_CODES_AND_EXAMPLES)]
     Run(RunArgs),
+    /// Run collections with many users at once; report throughput and latency.
+    #[command(after_help = LOAD_EXAMPLES)]
+    Load(LoadArgs),
     /// List discovered collections and their requests.
     List(ListArgs),
     /// Fire a single request and print the response.
@@ -133,6 +137,95 @@ pub enum HistoryAction {
         /// 1-based index of the entry to replay.
         index: usize,
     },
+}
+
+const LOAD_EXAMPLES: &str = "\
+Each user runs the collection from top to bottom, again and again, with its own
+cookies and variables. Latency is the time one request takes to send and answer;
+the time scripts take is not in it.
+
+Exit codes:
+  0  no request failed and every limit held
+  1  a request or a check failed, or a --max-p95 / --max-error-rate limit was passed
+  2  golden could not start the load
+
+Examples:
+  golden load --users 20 --duration 30s
+  golden load collections/shop.json -u 50 -d 2m --ramp-up 20s
+  golden load -u 10 -d 1m --max-p95 300 --max-error-rate 1    a gate for CI
+  golden load -u 5 -d 30s --target staging.example.com        a host that is not local";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum LoadReporterKind {
+    Pretty,
+    Json,
+}
+
+#[derive(Debug, Args)]
+pub struct LoadArgs {
+    /// Collection files or directories to run. Empty = all discovered.
+    #[arg(value_name = "PATHS", add = ArgValueCompleter::new(complete_paths))]
+    pub paths: Vec<String>,
+
+    /// How many users run the collection at the same time.
+    #[arg(short = 'u', long, value_name = "N", default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+    pub users: u32,
+
+    /// How long to run: `30s`, `2m`, `500ms`. A bare number means seconds.
+    #[arg(short = 'd', long, value_name = "TIME", default_value = "10s")]
+    pub duration: String,
+
+    /// Start the users one after another over this time, not all at once.
+    #[arg(long, value_name = "TIME")]
+    pub ramp_up: Option<String>,
+
+    /// Allow load on a host that is not this machine or a private network.
+    /// Without it golden refuses, so a load test never hits production by accident. Repeatable.
+    #[arg(long, value_name = "HOST")]
+    pub target: Vec<String>,
+
+    /// Fail when the 95th percentile latency of all requests is above this many milliseconds.
+    #[arg(long, value_name = "MS")]
+    pub max_p95: Option<f64>,
+
+    /// Fail when more than this percent of the requests fail. Without it, one failed request fails the load.
+    #[arg(long, value_name = "PERCENT")]
+    pub max_error_rate: Option<f64>,
+
+    /// Select/override the .env (name or path).
+    #[arg(short = 'e', long, value_name = "NAME|PATH", add = ArgValueCompleter::new(complete_envs))]
+    pub env: Option<String>,
+
+    /// Output format. Default: pretty.
+    #[arg(
+        short = 'r',
+        long,
+        value_enum,
+        value_name = "FORMAT",
+        default_value = "pretty"
+    )]
+    pub reporter: LoadReporterKind,
+
+    /// Disable TLS verification for all hosts.
+    #[arg(short = 'k', long)]
+    pub insecure: bool,
+
+    /// Per-request timeout in milliseconds. Default: 30000.
+    #[arg(short = 't', long, value_name = "MS")]
+    pub timeout: Option<u64>,
+
+    /// Do not carry cookies from one request to the next.
+    #[arg(long)]
+    pub no_cookies: bool,
+
+    /// Include only requests/folders whose name matches this glob. A glob with
+    /// a `/` matches the folder path too, e.g. `Users/*`.
+    #[arg(short = 'f', long, value_name = "GLOB", add = ArgValueCompleter::new(complete_filter))]
+    pub filter: Option<String>,
+
+    /// Include only requests with these HTTP methods (repeatable, case-insensitive).
+    #[arg(short = 'X', long = "method", value_name = "METHOD")]
+    pub method: Vec<String>,
 }
 
 #[derive(Debug, Args)]

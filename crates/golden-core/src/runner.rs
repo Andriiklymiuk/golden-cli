@@ -651,7 +651,10 @@ fn run_one(
             )
         })
         .collect();
-    let resp = match send(request, &live.text, cfg) {
+    let sending = std::time::Instant::now();
+    let sent = send(request, &live.text, cfg);
+    let elapsed = sending.elapsed();
+    let resp = match sent {
         Ok(r) => r,
         Err(e) => {
             let rr = RequestResult {
@@ -703,6 +706,7 @@ fn run_one(
         time_ms: resp.time_ms,
         assertions,
         error: script_error,
+        elapsed,
         ..Default::default()
     };
     let rr = step.finish(rr, request, &live.text, &sent_headers, Some(&resp), cfg);

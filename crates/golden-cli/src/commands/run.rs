@@ -807,7 +807,7 @@ fn report_snapshots(result: &RunResult) {
     eprintln!("{line}");
 }
 
-fn warn_env_not_found(workspace: &Path, selected: &str) {
+pub(crate) fn warn_env_not_found(workspace: &Path, selected: &str) {
     let mut names: Vec<String> = std::fs::read_dir(workspace)
         .map(|entries| {
             entries
@@ -833,7 +833,7 @@ fn warn_env_not_found(workspace: &Path, selected: &str) {
 /// Overlay a selected .env (path or name) onto the resolved scopes.
 /// A path that exists is read directly; a bare name resolves to
 /// `<workspace>/.env.<name>`.
-fn apply_env_override(
+pub(crate) fn apply_env_override(
     workspace: &Path,
     sel: &str,
     scopes: &mut golden_core::env::VarScopes,
