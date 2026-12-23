@@ -38,6 +38,13 @@ struct RunContext<'a> {
 
 /// Execute the run command. Returns the process exit code.
 pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
+    if args.watch {
+        return super::watch::execute(args, collections_override);
+    }
+    execute_once(args, collections_override)
+}
+
+pub(crate) fn execute_once(args: &RunArgs, collections_override: &[String]) -> i32 {
     let workspace = match std::env::current_dir() {
         Ok(d) => d,
         Err(e) => {

@@ -23,6 +23,7 @@ Examples:
   golden run --failed                     only what failed last time
   golden run --parallel 4                 four collection files at a time
   golden run --snapshot                   fail when a response differs from the saved one
+  golden run --watch                      run again on every save
   golden list --json                      every request with its id, file and line
   golden send \"My API\" \"Login\"            one request, with its response
   golden doctor                           what is missing before a run";
@@ -190,6 +191,11 @@ pub struct RunArgs {
     /// Run only the requests that failed the last time they ran from this folder.
     #[arg(long)]
     pub failed: bool,
+
+    /// Keep running: run again whenever a collection, the data file or a
+    /// `.env` file changes. Ctrl-C stops.
+    #[arg(short = 'w', long)]
+    pub watch: bool,
 
     /// Compare each response with its saved snapshot, and save the ones that
     /// have none yet (never in CI). Snapshots live in `__snapshots__/` next to

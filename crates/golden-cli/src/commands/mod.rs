@@ -12,3 +12,4 @@ pub mod openapi;
 pub mod run;
 pub mod send;
 pub mod upgrade;
+pub mod watch;
