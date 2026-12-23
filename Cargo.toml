@@ -29,4 +29,6 @@ base64 = "0.22"
 # every release build fails with `error: profile 'dist' is not defined`.
 [profile.dist]
 inherits = "release"
-lto = "thin"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
