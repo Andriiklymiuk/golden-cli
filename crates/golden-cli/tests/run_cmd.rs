@@ -344,3 +344,54 @@ fn run_json_stream_writes_stream_to_output_file() {
     assert_eq!(lines[1]["type"], "request");
     assert_eq!(lines[2]["type"], "done");
 }
+
+fn login_then_profile_workspace(server: &MockServer) -> tempfile::TempDir {
+    server.mock(|when, then| {
+        when.method(POST).path("/login");
+        then.status(200).header("set-cookie", "sid=abc123; Path=/");
+    });
+    server.mock(|when, then| {
+        when.method(GET).path("/me").header("cookie", "sid=abc123");
+        then.status(200);
+    });
+    server.mock(|when, then| {
+        when.method(GET).path("/me");
+        then.status(401);
+    });
+    let ws = tempdir().unwrap();
+    let coll = format!(
+        r#"{{"info":{{"name":"Session"}},"item":[
+            {{"name":"login","request":{{"method":"POST","url":"{base}/login"}}}},
+            {{"name":"profile","request":{{"method":"GET","url":"{base}/me"}}}}
+        ]}}"#,
+        base = server.base_url()
+    );
+    write(ws.path(), "collections/session.json", &coll);
+    ws
+}
+
+#[test]
+fn run_carries_a_login_cookie_to_the_next_request() {
+    let server = MockServer::start();
+    let ws = login_then_profile_workspace(&server);
+    Command::cargo_bin("golden")
+        .unwrap()
+        .current_dir(ws.path())
+        .args(["run"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("2 requests, 0 failed"));
+}
+
+#[test]
+fn run_no_cookies_keeps_the_cookie_out_of_the_next_request() {
+    let server = MockServer::start();
+    let ws = login_then_profile_workspace(&server);
+    Command::cargo_bin("golden")
+        .unwrap()
+        .current_dir(ws.path())
+        .args(["run", "--no-cookies"])
+        .assert()
+        .code(2)
+        .stdout(predicate::str::contains("2 requests, 1 failed"));
+}

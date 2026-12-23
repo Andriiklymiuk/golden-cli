@@ -224,6 +224,7 @@ fn run_inner(
     cancel: Option<&std::sync::atomic::AtomicBool>,
     mut on_request: Option<RequestEventHandler<'_>>,
 ) -> RunResult {
+    let cfg = &cfg.in_session();
     let engine = RquickJsEngine::new();
     let mut collection_result = CollectionResult {
         name: coll.info.name.clone(),
@@ -398,6 +399,7 @@ pub fn run_single(
     scopes: &VarScopes,
     cfg: &HttpConfig,
 ) -> SingleOutcome {
+    let cfg = &cfg.in_session();
     let engine = RquickJsEngine::new();
     let coll_pre = collection_script(coll, "prerequest");
     let coll_test = collection_script(coll, "test");
@@ -614,6 +616,111 @@ mod tests {
     use crate::http::HttpConfig;
     use crate::model::Collection;
     use httpmock::prelude::*;
+
+    fn login_then_profile(base: &str) -> Collection {
+        let json = format!(
+            r#"{{
+              "info": {{ "name": "C" }},
+              "item": [
+                {{ "name": "login", "request": {{ "method": "POST", "url": "{base}/login" }} }},
+                {{ "name": "profile", "request": {{ "method": "GET", "url": "{base}/me" }} }}
+              ]
+            }}"#
+        );
+        serde_json::from_str(&json).unwrap()
+    }
+
+    fn session_server() -> (MockServer, usize) {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(POST).path("/login");
+            then.status(200).header("set-cookie", "sid=abc123; Path=/");
+        });
+        let with_cookie = server.mock(|when, then| {
+            when.method(GET).path("/me").header("cookie", "sid=abc123");
+            then.status(200);
+        });
+        server.mock(|when, then| {
+            when.method(GET).path("/me");
+            then.status(401);
+        });
+        let id = with_cookie.id;
+        (server, id)
+    }
+
+    #[test]
+    fn cookie_from_one_request_reaches_the_next() {
+        let (server, _) = session_server();
+        let coll = login_then_profile(&server.base_url());
+        let result = run(&coll, &VarScopes::default(), 1, &HttpConfig::default());
+        let requests = &result.collections[0].iterations[0].requests;
+        assert_eq!(requests[1].status, Some(200), "session cookie was not sent");
+    }
+
+    #[test]
+    fn cookies_stay_out_of_later_requests_when_switched_off() {
+        let (server, _) = session_server();
+        let coll = login_then_profile(&server.base_url());
+        let cfg = HttpConfig {
+            no_cookies: true,
+            ..Default::default()
+        };
+        let result = run(&coll, &VarScopes::default(), 1, &cfg);
+        let requests = &result.collections[0].iterations[0].requests;
+        assert_eq!(requests[1].status, Some(401));
+    }
+
+    #[test]
+    fn a_run_reuses_one_connection() {
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let counter = accepted.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                counter.fetch_add(1, Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let mut pending = Vec::new();
+                    let mut chunk = [0u8; 1024];
+                    loop {
+                        match stream.read(&mut chunk) {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => pending.extend_from_slice(&chunk[..n]),
+                        }
+                        while let Some(end) = pending.windows(4).position(|w| w == b"\r\n\r\n") {
+                            pending.drain(..end + 4);
+                            let reply = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+                            if stream.write_all(reply).is_err() {
+                                return;
+                            }
+                        }
+                    }
+                });
+            }
+        });
+
+        let items: Vec<String> = (0..6)
+            .map(|i| {
+                format!(
+                    r#"{{ "name": "r{i}", "request": {{ "method": "GET", "url": "http://127.0.0.1:{port}/x" }} }}"#
+                )
+            })
+            .collect();
+        let json = format!(
+            r#"{{ "info": {{ "name": "C" }}, "item": [{}] }}"#,
+            items.join(",")
+        );
+        let coll: Collection = serde_json::from_str(&json).unwrap();
+        let result = run(&coll, &VarScopes::default(), 1, &HttpConfig::default());
+        assert_eq!(result.totals.requests, 6);
+        assert_eq!(result.totals.failed_requests, 0);
+        assert_eq!(accepted.load(Ordering::SeqCst), 1, "connections opened");
+    }
 
     #[test]
     fn runs_scripts_and_populates_assertions() {

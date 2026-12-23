@@ -19,8 +19,8 @@ pub const TUI_TIMEOUT_MS: u64 = 30_000;
 /// The HttpConfig the TUI uses for sends and runs (timeout-bounded).
 pub fn tui_http_config() -> HttpConfig {
     HttpConfig {
-        insecure: false,
         timeout_ms: Some(TUI_TIMEOUT_MS),
+        ..Default::default()
     }
 }
 

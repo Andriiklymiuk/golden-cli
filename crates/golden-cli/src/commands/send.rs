@@ -200,6 +200,7 @@ pub fn execute(args: &SendArgs, collections_override: &[String]) -> i32 {
     let cfg = HttpConfig {
         insecure: args.insecure,
         timeout_ms: args.timeout,
+        ..Default::default()
     };
 
     // --reporter json: machine output, one JSON object on stdout, nothing else.

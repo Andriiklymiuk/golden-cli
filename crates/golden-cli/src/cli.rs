@@ -143,6 +143,11 @@ pub struct RunArgs {
     #[arg(short = 't', long, value_name = "MS")]
     pub timeout: Option<u64>,
 
+    /// Do not carry cookies from one request to the next (by default a run
+    /// keeps them, so a login cookie reaches the requests after it).
+    #[arg(long)]
+    pub no_cookies: bool,
+
     /// Include only requests/folders whose name matches this glob.
     #[arg(short = 'f', long, value_name = "GLOB", add = ArgValueCompleter::new(complete_filter))]
     pub filter: Option<String>,

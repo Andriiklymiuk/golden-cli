@@ -50,6 +50,8 @@ pub fn execute(args: &RunArgs, collections_override: &[String]) -> i32 {
     let cfg = HttpConfig {
         insecure: args.insecure,
         timeout_ms: args.timeout,
+        no_cookies: args.no_cookies,
+        session: None,
     };
 
     let data = match &args.data {

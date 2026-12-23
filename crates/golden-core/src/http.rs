@@ -4,7 +4,11 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::io::Read;
 use std::path::Path;
-use std::time::Instant;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+use reqwest::blocking::Client;
+use reqwest::cookie::Jar;
 
 use crate::model::{Body, Request};
 use crate::subst::substitute;
@@ -15,6 +19,75 @@ pub struct HttpConfig {
     pub insecure: bool,
     /// Per-request timeout in milliseconds.
     pub timeout_ms: Option<u64>,
+    pub no_cookies: bool,
+    pub session: Option<Session>,
+}
+
+impl HttpConfig {
+    pub fn in_session(&self) -> HttpConfig {
+        let mut bound = self.clone();
+        if bound.session.is_none() {
+            bound.session = Some(Session::new(!self.no_cookies));
+        }
+        bound
+    }
+}
+
+#[derive(Clone)]
+pub struct Session(Arc<SessionState>);
+
+struct SessionState {
+    verified: OnceLock<Client>,
+    unverified: OnceLock<Client>,
+    cookies: Option<Arc<Jar>>,
+}
+
+impl Session {
+    fn new(keep_cookies: bool) -> Self {
+        Session(Arc::new(SessionState {
+            verified: OnceLock::new(),
+            unverified: OnceLock::new(),
+            cookies: keep_cookies.then(|| Arc::new(Jar::default())),
+        }))
+    }
+
+    fn client(&self, insecure: bool) -> Result<Client, String> {
+        let slot = if insecure {
+            &self.0.unverified
+        } else {
+            &self.0.verified
+        };
+        if let Some(client) = slot.get() {
+            return Ok(client.clone());
+        }
+        let built = build_client(insecure, self.0.cookies.clone())?;
+        Ok(slot.get_or_init(|| built).clone())
+    }
+}
+
+impl std::fmt::Debug for Session {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Session")
+            .field("cookies", &self.0.cookies.is_some())
+            .finish()
+    }
+}
+
+fn build_client(insecure: bool, cookies: Option<Arc<Jar>>) -> Result<Client, String> {
+    let mut builder = Client::builder()
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .danger_accept_invalid_certs(insecure);
+    if let Some(jar) = cookies {
+        builder = builder.cookie_provider(jar);
+    }
+    builder.build().map_err(|e| e.to_string())
+}
+
+fn client_for(cfg: &HttpConfig, insecure: bool) -> Result<Client, String> {
+    match &cfg.session {
+        Some(session) => session.client(insecure),
+        None => build_client(insecure, None),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -35,17 +108,14 @@ pub fn send(
     let url = substitute(req.url.raw(), vars);
     let insecure = cfg.insecure || is_localhost(&url);
 
-    let mut builder = reqwest::blocking::Client::builder()
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .danger_accept_invalid_certs(insecure);
-    if let Some(ms) = cfg.timeout_ms {
-        builder = builder.timeout(std::time::Duration::from_millis(ms));
-    }
-    let client = builder.build().map_err(|e| e.to_string())?;
+    let client = client_for(cfg, insecure)?;
 
     let method = reqwest::Method::from_bytes(req.method.to_uppercase().as_bytes())
         .map_err(|e| e.to_string())?;
     let mut rb = client.request(method, &url);
+    if let Some(ms) = cfg.timeout_ms {
+        rb = rb.timeout(Duration::from_millis(ms));
+    }
 
     for h in &req.header {
         if h.disabled {
@@ -167,16 +237,13 @@ pub fn download_to_file(
 ) -> Result<DownloadInfo, String> {
     let url = substitute(req.url.raw(), vars);
     let insecure = cfg.insecure || is_localhost(&url);
-    let mut builder = reqwest::blocking::Client::builder()
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .danger_accept_invalid_certs(insecure);
-    if let Some(ms) = cfg.timeout_ms {
-        builder = builder.timeout(std::time::Duration::from_millis(ms));
-    }
-    let client = builder.build().map_err(|e| e.to_string())?;
+    let client = client_for(cfg, insecure)?;
     let method = reqwest::Method::from_bytes(req.method.to_uppercase().as_bytes())
         .map_err(|e| e.to_string())?;
     let mut rb = client.request(method, &url);
+    if let Some(ms) = cfg.timeout_ms {
+        rb = rb.timeout(Duration::from_millis(ms));
+    }
     for h in &req.header {
         if h.disabled {
             continue;
