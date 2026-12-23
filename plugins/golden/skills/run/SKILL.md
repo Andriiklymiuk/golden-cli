@@ -36,7 +36,10 @@ Run collections headlessly, local or CI. What to run + how = read from repo (`co
 
 ## Reporters (CI output)
 
-`--reporter <pretty|junit|json|tap>`: repeatable; `pretty` default. `--output <file>` writes to a file instead of stdout.
+`--reporter <pretty|junit|json|tap|markdown|annotations>`: repeatable; `pretty` default. `--output <file>` writes to a file instead of stdout; `pretty` and `annotations` stay on stdout when another format takes the file.
+
+- `markdown`: totals, then each failure with its file:line, failed tests, hint and response. Made for a job summary or a pull request comment.
+- `annotations`: one `::error file=…,line=…::` line per failed test; a CI job turns them into marks on the collection file.
 
 ```bash
 # pretty on stdout for humans + JUnit on disk for the test reporter

@@ -89,6 +89,7 @@ golden run collections/ -X GET                        # only GETs, a safe read-o
 golden run collections/ --data users.csv              # data-driven: one iteration per row
 golden run collections/ --reporter junit --output results.xml   # CI report
 golden run collections/ --reporter json --output run.json       # machine-readable for an agent
+golden run collections/ --reporter markdown --output summary.md # totals and every failure with its response
 golden send "My API" "Login" --env .env.local         # fire one request
 golden curl "My API" "Login" --mask                   # safe-to-paste curl
 golden import openapi.yaml --from openapi --name "Billing"      # scaffold from a spec
@@ -109,6 +110,12 @@ source <(COMPLETE=zsh golden)                         # dynamic tab-completion (
 ```
 
 Exit code is the contract: **`0`** all passed · **`1`** an assertion failed · **`2`** network/exec error or bad path/name · **`>2`** crash. An HTTP status of 400 or more is a failure (`2`) only on a request with no tests; when a request has tests, they decide, so a `404` your test expects is a pass. A typo'd name is `2` (fails the build), not a silent pass. `golden run --help` prints the same list with examples.
+
+Two reporters are made for a pull request. `markdown` is a report of the totals and of each failure with the response it got; append it to the job summary. `annotations` prints one `::error file=…,line=…::` line per failed test, which marks the line of the collection file in the diff. With `--output`, `pretty` and `annotations` stay on stdout and the file gets the other format:
+
+```yaml
+- run: golden run collections/ --reporter annotations --reporter markdown --output "$GITHUB_STEP_SUMMARY"
+```
 
 More for a pipeline:
 

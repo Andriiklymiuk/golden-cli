@@ -1,9 +1,11 @@
 //! Reporter trait: formats a golden_core RunResult to a writer. One impl per
 //! output format. The factory maps a ReporterKind to a boxed Reporter.
 
+pub mod annotations;
 pub mod json;
 pub mod json_stream;
 pub mod junit;
+pub mod markdown;
 pub mod pretty;
 pub mod tap;
 
@@ -30,7 +32,14 @@ pub fn reporter_for(kind: ReporterKind) -> Box<dyn Reporter> {
         ReporterKind::Json => Box::new(json::JsonReporter),
         ReporterKind::Tap => Box::new(tap::TapReporter),
         ReporterKind::JsonStream => Box::new(json_stream::JsonStreamReporter),
+        ReporterKind::Markdown => Box::new(markdown::MarkdownReporter),
+        ReporterKind::Annotations => Box::new(annotations::AnnotationsReporter),
     }
+}
+
+/// Meant for the screen or the job log, so it stays on stdout when `--output` takes another format.
+pub fn writes_to_console(kind: ReporterKind) -> bool {
+    matches!(kind, ReporterKind::Pretty | ReporterKind::Annotations)
 }
 
 /// Apply the default reporter (pretty) when none were requested.
@@ -55,6 +64,8 @@ mod tests {
             ReporterKind::Json,
             ReporterKind::Tap,
             ReporterKind::JsonStream,
+            ReporterKind::Markdown,
+            ReporterKind::Annotations,
         ] {
             let r = reporter_for(kind);
             assert_eq!(r.kind(), kind);

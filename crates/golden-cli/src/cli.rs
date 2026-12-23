@@ -497,6 +497,10 @@ pub enum ReporterKind {
     Tap,
     /// NDJSON stream: one event per line (collection/request/done), live.
     JsonStream,
+    /// A Markdown report: totals, then each failure with its response. Fits a CI job summary.
+    Markdown,
+    /// One `::error file=..,line=..::` line per failed test, for inline marks on a pull request.
+    Annotations,
 }
 
 /// Output formats for `golden send` (a single request has no junit/tap shape).

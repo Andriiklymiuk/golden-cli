@@ -21,7 +21,7 @@ use crate::discovery::{
 use crate::exit::{code_for_result, FATAL};
 use crate::filter::{prune_collection, retain_ids, Filter};
 use crate::load::{load, Loaded};
-use crate::reporter::{default_if_empty, json_stream, pretty, reporter_for};
+use crate::reporter::{default_if_empty, json_stream, pretty, reporter_for, writes_to_console};
 use crate::state;
 
 struct RunContext<'a> {
@@ -887,10 +887,21 @@ fn emit(args: &RunArgs, result: &RunResult) -> io::Result<()> {
     let kinds = default_if_empty(&args.reporter);
     match &args.output {
         Some(path) => {
-            // File output: no color, all reporters concatenated.
+            let (console, to_file): (Vec<&ReporterKind>, Vec<&ReporterKind>) =
+                kinds.iter().partition(|kind| writes_to_console(**kind));
+            let (console, to_file) = if to_file.is_empty() {
+                (Vec::new(), console)
+            } else {
+                (console, to_file)
+            };
             let mut file = File::create(path)?;
-            for kind in kinds {
-                reporter_for(kind).report(result, &mut file, false)?;
+            for kind in to_file {
+                reporter_for(*kind).report(result, &mut file, false)?;
+            }
+            let color = supports_color();
+            let mut stdout = io::stdout().lock();
+            for kind in console {
+                reporter_for(*kind).report(result, &mut stdout, color)?;
             }
         }
         None => {

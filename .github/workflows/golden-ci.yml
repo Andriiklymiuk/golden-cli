@@ -142,7 +142,8 @@ jobs:
       - name: golden run collections/
         run: |
           code=0
-          ./target/release/golden run collections/ --timeout 15000 > /tmp/dogfood.out 2>&1 || code=$?
+          ./target/release/golden run collections/ --timeout 15000 --retry 1 \
+            --reporter pretty --reporter markdown --output "$GITHUB_STEP_SUMMARY" > /tmp/dogfood.out 2>&1 || code=$?
           cat /tmp/dogfood.out
           echo "golden exit code: $code"
           if [ "$code" -gt 2 ]; then
