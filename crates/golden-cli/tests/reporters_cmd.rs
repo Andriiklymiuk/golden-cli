@@ -172,3 +172,63 @@ fn annotations_point_at_the_file_and_line_of_each_failed_test() {
         .unwrap()
         .starts_with("<?xml"));
 }
+
+#[test]
+fn html_is_one_file_with_totals_rows_and_escaped_failure_detail() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(GET).path("/items");
+        then.status(200).body("[]");
+    });
+    server.mock(|when, then| {
+        when.method(GET).path("/broken");
+        then.status(500).body("<script>alert('x')</script> & more");
+    });
+    let base = server.base_url();
+    let ws = tempdir().unwrap();
+    fs::create_dir_all(ws.path().join("collections")).unwrap();
+    fs::write(
+        ws.path().join("collections/shop.json"),
+        format!(
+            r#"{{"info":{{"name":"Shop <b>"}},"item":[
+  {{"name":"list","request":{{"method":"GET","url":"{base}/items"}}}},
+  {{"name":"broken","request":{{"method":"GET","url":"{base}/broken"}},
+    "event":[{{"listen":"test","script":{{"exec":["pm.test('is <ok>', function () {{ pm.response.to.have.status(200); }});"]}}}}]}}
+]}}"#
+        ),
+    )
+    .unwrap();
+
+    let (code, _) = golden(
+        &ws,
+        &["run", "--reporter", "html", "--output", "report.html"],
+    );
+
+    assert_eq!(code, 1);
+    let html = fs::read_to_string(ws.path().join("report.html")).unwrap();
+    assert!(html.starts_with("<!doctype html>"), "{html}");
+    assert!(
+        html.contains("<title>golden: 1 of 2 requests failed</title>"),
+        "{html}"
+    );
+    assert!(html.contains("Shop &lt;b&gt;"), "{html}");
+    assert!(html.contains("is &lt;ok&gt;"), "{html}");
+    assert!(
+        html.contains("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; more"),
+        "{html}"
+    );
+    assert!(
+        !html.contains("<script"),
+        "the report runs no script and must not carry one from a response"
+    );
+    assert!(html.contains("collections/shop.json:3"), "{html}");
+    assert!(!html.contains("http://") || html.contains(&base), "{html}");
+    assert!(
+        html.contains("class=\"pass\"") && html.contains("class=\"fail\""),
+        "{html}"
+    );
+    assert!(
+        !html.contains("src=") && !html.contains("href="),
+        "one file, nothing to load"
+    );
+}

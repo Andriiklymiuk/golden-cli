@@ -90,6 +90,7 @@ golden run collections/ --data users.csv              # data-driven: one iterati
 golden run collections/ --reporter junit --output results.xml   # CI report
 golden run collections/ --reporter json --output run.json       # machine-readable for an agent
 golden run collections/ --reporter markdown --output summary.md # totals and every failure with its response
+golden run collections/ --reporter html --output report.html    # one file to open or attach: every request, failures explained
 golden send "My API" "Login" --env .env.local         # fire one request
 golden curl "My API" "Login" --mask                   # safe-to-paste curl
 golden import openapi.yaml --from openapi --name "Billing"      # scaffold from a spec

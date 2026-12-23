@@ -2,6 +2,7 @@
 //! output format. The factory maps a ReporterKind to a boxed Reporter.
 
 pub mod annotations;
+pub mod html;
 pub mod json;
 pub mod json_stream;
 pub mod junit;
@@ -34,6 +35,7 @@ pub fn reporter_for(kind: ReporterKind) -> Box<dyn Reporter> {
         ReporterKind::JsonStream => Box::new(json_stream::JsonStreamReporter),
         ReporterKind::Markdown => Box::new(markdown::MarkdownReporter),
         ReporterKind::Annotations => Box::new(annotations::AnnotationsReporter),
+        ReporterKind::Html => Box::new(html::HtmlReporter),
     }
 }
 
@@ -66,6 +68,7 @@ mod tests {
             ReporterKind::JsonStream,
             ReporterKind::Markdown,
             ReporterKind::Annotations,
+            ReporterKind::Html,
         ] {
             let r = reporter_for(kind);
             assert_eq!(r.kind(), kind);

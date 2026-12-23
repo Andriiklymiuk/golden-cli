@@ -54,6 +54,7 @@ Big ones: 3, 4, 6, 7, 10.
 - The MCP server: failure detail, `failed_only`, `changed_since`, snapshots, `check_setup`, `load_test`.
 - The editor's runner: **Run changed**.
 - `--reporter markdown` (job summary) and `--reporter annotations` (inline marks on a pull request); `pretty` stays on stdout when `--output` takes another format.
+- `--reporter html`: one self-contained report file.
 - A smaller binary: 11.3 MB to 7.6 MB with full link-time optimisation and stripped symbols; run time unchanged (1.49 s and 1.48 s for 520 requests).
 
 ## Later
@@ -62,7 +63,6 @@ Big ones: 3, 4, 6, 7, 10.
 - Vendored script libraries: `moment`, `cheerio`, `xml2Json`.
 - Contract check: validate responses against an OpenAPI spec while running.
 - Coverage: which operations of an OpenAPI spec no request touches.
-- An HTML report.
 - Parallel iterations and data rows inside one collection.
 - Typed data-file values (numbers and booleans stay typed).
 - `golden diff`: run one collection against two environments and diff the responses.

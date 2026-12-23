@@ -501,6 +501,8 @@ pub enum ReporterKind {
     Markdown,
     /// One `::error file=..,line=..::` line per failed test, for inline marks on a pull request.
     Annotations,
+    /// One self-contained HTML file: a row per request, failure detail under the failed ones.
+    Html,
 }
 
 /// Output formats for `golden send` (a single request has no junit/tap shape).
