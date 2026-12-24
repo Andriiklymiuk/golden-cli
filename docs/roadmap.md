@@ -59,7 +59,7 @@ Big ones: 3, 4, 6, 7, 10.
 - A smaller binary: 11.3 MB to 7.6 MB with full link-time optimisation and stripped symbols; run time unchanged (1.49 s and 1.48 s for 520 requests).
 - `golden upgrade`: reads the latest version from the release page, so it works when the hourly API limit of a shared address is used up, and it reports the version that is installed after Homebrew ran instead of always saying "Upgraded".
 - The release job: both macOS targets build in one job, and the job fails when a target has no archive.
-- A release whose job was cancelled while it waited for a build machine reruns that job by itself, up to four times; a real failure stays red.
+- The job that starts a release also watches it: when no build machine takes a job within 90 seconds it cancels the request and asks again, up to 12 times; a real failure stays red.
 
 ## Later
 

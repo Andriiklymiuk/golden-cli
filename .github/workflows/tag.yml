@@ -8,6 +8,7 @@ permissions:
 jobs:
   tag:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       # Built-in GITHUB_TOKEN is enough: it can push the tag AND dispatch
       # release.yml. GitHub blocks a token-pushed *tag* from triggering the
@@ -19,6 +20,7 @@ jobs:
       - name: Read version into env
         run: make getActionVersion
       - name: Create tag + dispatch release if version is new
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -46,3 +48,24 @@ jobs:
           # release with no extra secret.
           gh workflow run release.yml --ref "$TAG" -f tag="$TAG"
           echo "Dispatched release.yml for $TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Watch the release and ask again when no build machine takes a job
+        if: steps.release.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          for attempt in $(seq 1 24); do
+            run_id=$(gh run list --workflow release.yml --event workflow_dispatch --branch "$TAG" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            if [ -n "$run_id" ]; then
+              break
+            fi
+            sleep 5
+          done
+          if [ -z "$run_id" ]; then
+            echo "::error title=Release not found::No release run started for $TAG."
+            exit 1
+          fi
+          .github/scripts/watch-release.sh "$run_id"
